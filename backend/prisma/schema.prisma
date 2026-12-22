@@ -1,0 +1,369 @@
+datasource db {
+  provider  = "postgresql"
+  // url       = env("DATABASE_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum ContentStatus {
+  DRAFT
+  PUBLISHED
+}
+
+enum ProfileAvailability {
+  OPEN_TO_WORK
+  NOT_LOOKING
+  EMPLOYED
+}
+
+enum SocialPlatform {
+  GITHUB
+  LINKEDIN
+  TWITTER
+  EMAIL
+  TELEGRAM
+  INSTAGRAM
+  OTHER
+}
+
+enum MediaType {
+  IMAGE
+  PDF
+}
+
+enum EmailDeliveryStatus {
+  PENDING
+  SENT
+  FAILED
+}
+
+enum ThemeMode {
+  DARK
+  LIGHT
+}
+
+enum RevisionEntityType {
+  PROJECT
+  BLOG_POST
+}
+
+model AdminUser {
+  id                  String            @id @default(cuid())
+  email               String            @unique
+  passwordHash        String?
+  googleId            String?
+  failedLoginAttempts Int               @default(0)
+  lockedUntil         DateTime?
+  totpSecret          String?
+  totpEnabled         Boolean           @default(false)
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  refreshTokens       RefreshToken[]
+  otps                EmailOtp[]
+  auditLogs           AuditLog[]
+  contentRevisions    ContentRevision[]
+
+  @@index([googleId])
+}
+
+model EmailOtp {
+  id          String    @id @default(cuid())
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  codeHash    String
+  expiresAt   DateTime
+  consumedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([adminUserId, expiresAt])
+}
+
+model RefreshToken {
+  id          String    @id @default(cuid())
+  tokenHash   String    @unique
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  revokedAt   DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime  @default(now())
+
+  @@index([adminUserId])
+}
+
+model Profile {
+  id           String              @id @default("singleton")
+  fullName     String
+  headline     String
+  shortBio     String
+  longBio      String?
+  location     String
+  email        String
+  phone        String?
+  availability ProfileAvailability @default(OPEN_TO_WORK)
+  avatarId     String?
+  avatar       Media?              @relation("ProfileAvatar", fields: [avatarId], references: [id])
+  resumeId     String?
+  resume       Media?              @relation("ProfileResume", fields: [resumeId], references: [id])
+  updatedAt    DateTime            @updatedAt
+  socialLinks  SocialLink[]
+}
+
+model SocialLink {
+  id        String         @id @default(cuid())
+  profileId String
+  profile   Profile        @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  platform  SocialPlatform
+  url       String
+  label     String
+  order     Float          @default(1000)
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
+
+  @@index([order])
+}
+
+model Project {
+  id           String            @id @default(cuid())
+  title        String
+  slug         String            @unique
+  summary      String
+  problem      String?
+  approach     String?
+  challenges   String?
+  outcome      String?
+  metrics      String?
+  featured     Boolean           @default(false)
+  status       ContentStatus     @default(DRAFT)
+  order        Float             @default(1000)
+  viewCount    Int               @default(0)
+  githubUrl    String?
+  liveUrl      String?
+  coverImageId String?
+  coverImage   Media?            @relation("ProjectCover", fields: [coverImageId], references: [id])
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime?
+  images       ProjectImage[]
+  tags         ProjectTag[]
+  revisions    ContentRevision[]
+
+  @@index([status, order])
+  @@index([deletedAt])
+}
+
+model ProjectImage {
+  id        String   @id @default(cuid())
+  projectId String
+  project   Project  @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  mediaId   String
+  media     Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  order     Float    @default(1000)
+  caption   String?
+  createdAt DateTime @default(now())
+
+  @@index([projectId, order])
+}
+
+model Tag {
+  id        String        @id @default(cuid())
+  name      String        @unique
+  slug      String        @unique
+  projects  ProjectTag[]
+  blogPosts BlogPostTag[]
+}
+
+model ProjectTag {
+  projectId String
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  tagId     String
+  tag       Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([projectId, tagId])
+}
+
+model SkillCategory {
+  id        String   @id @default(cuid())
+  name      String
+  icon      String?
+  order     Float    @default(1000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  skills    Skill[]
+
+  @@index([order])
+}
+
+model Skill {
+  id          String        @id @default(cuid())
+  categoryId  String
+  category    SkillCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  name        String
+  proficiency Int?
+  order       Float         @default(1000)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([categoryId, order])
+}
+
+model Experience {
+  id          String   @id @default(cuid())
+  role        String
+  company     String
+  location    String?
+  period      String
+  description String
+  badges      String[]
+  order       Float    @default(1000)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+model Education {
+  id          String   @id @default(cuid())
+  degree      String
+  institution String
+  location    String?
+  period      String
+  score       String
+  order       Float    @default(1000)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+model Certification {
+  id          String   @id @default(cuid())
+  name        String
+  issuer      String
+  year        String
+  description String
+  url         String?
+  order       Float    @default(1000)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([order])
+}
+
+model BlogPost {
+  id           String            @id @default(cuid())
+  title        String
+  slug         String            @unique
+  summary      String
+  content      String
+  coverImageId String?
+  coverImage   Media?            @relation("BlogPostCover", fields: [coverImageId], references: [id])
+  status       ContentStatus     @default(DRAFT)
+  publishedAt  DateTime?
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  deletedAt    DateTime?
+  tags         BlogPostTag[]
+  revisions    ContentRevision[]
+
+  @@index([status, publishedAt])
+}
+
+model BlogPostTag {
+  blogPostId String
+  blogPost   BlogPost @relation(fields: [blogPostId], references: [id], onDelete: Cascade)
+  tagId      String
+  tag        Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([blogPostId, tagId])
+}
+
+model Testimonial {
+  id        String        @id @default(cuid())
+  name      String
+  role      String
+  company   String
+  quote     String
+  avatarId  String?
+  avatar    Media?        @relation("TestimonialAvatar", fields: [avatarId], references: [id])
+  status    ContentStatus @default(DRAFT)
+  order     Float         @default(1000)
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+
+  @@index([status, order])
+}
+
+model Media {
+  id                 String         @id @default(cuid())
+  fileName           String
+  storagePath        String
+  publicUrl          String
+  mimeType           String
+  sizeBytes          Int
+  altText            String?
+  type               MediaType      @default(IMAGE)
+  createdAt          DateTime       @default(now())
+  profileAvatars     Profile[]      @relation("ProfileAvatar")
+  profileResumes     Profile[]      @relation("ProfileResume")
+  projectCovers      Project[]      @relation("ProjectCover")
+  projectImages      ProjectImage[]
+  blogPostCovers     BlogPost[]     @relation("BlogPostCover")
+  testimonialAvatars Testimonial[]  @relation("TestimonialAvatar")
+  siteFavicons       SiteSetting[]  @relation("SiteFavicon")
+  siteOgImages       SiteSetting[]  @relation("SiteOgImage")
+}
+
+model SiteSetting {
+  id           String    @id @default("singleton")
+  siteTitle    String    @default("Pratik Kolambkar | Backend & Full-Stack SDE")
+  tagline      String?
+  defaultTheme ThemeMode @default(DARK)
+  faviconId    String?
+  favicon      Media?    @relation("SiteFavicon", fields: [faviconId], references: [id])
+  ogImageId    String?
+  ogImage      Media?    @relation("SiteOgImage", fields: [ogImageId], references: [id])
+  updatedAt    DateTime  @updatedAt
+}
+
+model ContactMessage {
+  id          String              @id @default(cuid())
+  name        String
+  email       String
+  message     String
+  isRead      Boolean             @default(false)
+  emailStatus EmailDeliveryStatus @default(PENDING)
+  createdAt   DateTime            @default(now())
+  deletedAt   DateTime?
+
+  @@index([isRead, createdAt])
+}
+
+model ContentRevision {
+  id          String             @id @default(cuid())
+  entityType  RevisionEntityType
+  entityId    String
+  snapshot    Json
+  createdById String?
+  createdBy   AdminUser?         @relation(fields: [createdById], references: [id])
+  createdAt   DateTime           @default(now())
+  project     Project?           @relation(fields: [entityId], references: [id], map: "RevisionProjectFk")
+  blogPost    BlogPost?          @relation(fields: [entityId], references: [id], map: "RevisionBlogPostFk")
+
+  @@index([entityType, entityId, createdAt])
+}
+
+model AuditLog {
+  id          String    @id @default(cuid())
+  adminUserId String
+  adminUser   AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  action      String
+  entityType  String
+  entityId    String?
+  ipAddress   String?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+}
