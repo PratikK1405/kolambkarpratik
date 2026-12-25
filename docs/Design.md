@@ -1,467 +1,416 @@
-# 1. Purpose & Scope
+# Portfolio Design Specification
 
-This document defines the complete visual language, component specifications, and page-level layout blueprints for the portfolio, derived from four moodboard references you provided, reconciled with the functional requirements in the PRD (dark/light theme, WCAG 2.1 AA, 320px-up responsive, admin vs. public distinction). It is the contract Phase 4 (Admin UI) and Phase 5 (Public Site) implement against — no component should be built with a visual decision not traceable to this document.
+**Owner:** Pratik Kolambkar · **Version:** 2.0 · **Date:** 24 December 2026
 
-# 2. Reference Synthesis
+This is the visual and interaction contract for the portfolio. It replaces the earlier lime-accent design: the palette, type, hero and component language are new, while the content model, page map, admin split and accessibility targets carry over.
 
-I analyzed the four references for recurring, reusable patterns rather than copying any single one wholesale — the goal is an original system inspired by shared conventions in modern dark-themed developer/designer portfolios.
+## 1. Assumptions
 
-| Reference | What We're Borrowing | What We're Leaving Out |
+1. The app is in `frontend/` and uses Next.js (App Router), TypeScript and Tailwind CSS v4. If `frontend/` is Vite or Tailwind v3, sections 6 and 9 need adapting.
+2. The public site is dark by default with a light toggle. The admin is light by default.
+3. The goal is SDE internship and full-time hiring, so a recruiter should find role, proof of work and contact within one screen or one click.
+4. All figures and claims on the site are real.
+
+## 2. References and what each contributes
+
+| Reference | Borrow | Reject, and why |
 |---|---|---|
-| Nikita Khvatov (dev portfolio) | Dark base + bold oversized display headline split across two lines; monospace "eyebrow" labels (.../About project.../); pill-shaped nav + buttons; skill tags grouped in bordered cards (Front-end/Styles/Back-end/DevOps); work-experience as a clean table/row timeline; thin circular orbit lines as background decoration; rounded-square container framing the whole page like a "device frame" | The specific Russian/Georgian language toggle; the exact article carousel mechanic (we'll use a simpler blog card grid) |
-| Jason Martin (resume site) | Full-bleed hero photography with dark overlay + name lockup; About section with large black-and-white portrait; vertical timeline with dot markers for experience; skill proficiency bars as an optional secondary pattern | The multi-page non-SPA navigation model (Home/About/Resume/Portfolio as separate pages) — we use a single scrollable home + dedicated sub-pages per PRD IA, not this exact split |
-| CineDaily (editorial card) | Numbered pagination style (01 02 03 04) for carousels/galleries; tight editorial type pairing of bold headline + small caption meta row | The light/cream color scheme (not used — we're dark-primary per brand direction) — kept only as the light theme reference point |
-| AV — Digital Designer | Stats bar (6+ years / 40+ projects / 18+ clients style) directly below hero — adapted to internship/project counts; "Featured Work" 3-card grid with hover arrow icon; "Core Capabilities" icon + label list (adapted to "Skills" grouped list); horizontal numbered "Process" steps (adapted for an optional "How I Work" section); bold gradient/metallic CTA footer band | The feminine/agency tone of copy; the freelance-availability framing (replaced with "Open to SDE Internships/Full-time") |
+| [rbp-portfolio](https://github.com/DavidHDev/rbp-portfolio) (code template) | Floating pill nav with sliding indicator, rounded site frame, WebGL flow backdrop, 24–32px card radii, soft hover lift, circular theme reveal, contact card | Black-and-white palette; Dribbble mockup images; physics "stack chips" (weight, little hiring value) |
+| [Figma A: developer portfolio](https://www.figma.com/design/1lCs30VgVzVwePY2Koxt8C/Portfoloio--Community-) | Grayscale cut-out portrait with oversized headline across it; 2×2 work grid; skills bento; large circular "Get in touch" button; oversized name footer | Icon-only dock (destinations are guesswork); publishing a phone number; other companies' logos as project covers |
+| [Figma B: product designer portfolio](https://www.figma.com/design/tC9QEp0UOsplclK4tLrJAF/Portfolio---Product-Designer-Portfolio-Website--Community-) | "Hello" badge, shape behind the portrait, paired CTA pill, dotted experience timeline, tag chips under projects | Star ratings, large vanity counts, placeholder testimonials, carousels (they hide work) |
 
-Resulting direction: Dark-mode-first developer portfolio, bold grotesk display type for headlines, monospace accents for labels/meta, pill-shaped interactive elements, card-grouped content, subtle circular/orbit decoration, black-and-white photographic treatment, generous negative space, confident single-accent-color system.
+**Direction:** an editorial dark-blue developer portfolio. One signature moment (the hero), calm everywhere else.
 
-# 3. Design Principles
+### 2.1 Licensing and attribution
 
-| # | Principle | Applied As |
+- The repo's README allows personal and commercial use and forbids reselling or redistributing the template itself. Keep a credit line. If your repository will be public, ask the author whether a customised copy is acceptable.
+- Treat the Figma files as inspiration. Check the licence on each Community page and credit the author if you reuse assets.
+- Replace all demo content: the "Josh" images and copy, Dribbble mockups and the "By React Bits Pro" footer byline.
+
+## 3. Design principles
+
+1. **Work before decoration.** Effects never delay or cover content.
+2. **Blue carries the brand, red marks one action.** Red is for the primary "hire or contact" moment and small highlights.
+3. **One expensive effect per viewport.** Shader, marquee type and hover effects do not compete.
+4. **Every effect has a static form** for reduced motion, no WebGL and touch.
+5. **No invented credibility.** No ratings, testimonials or inflated counts.
+
+## 4. Color system
+
+### 4.1 Your palette (verified: HSV matches HEX)
+
+| Role | HSV | HEX | On background `#1D1E1F` | Allowed use |
+|---|---|---|---:|---|
+| Primary | 220°, 89%, 55% | `#0F398C` | **1.58:1** | Fills, bands, shapes. **Never text or thin lines on dark** |
+| Text | 220°, 55%, 89% | `#6690E3` | 5.30:1 | Body and UI text (passes AA) |
+| Background | 220°, 5%, 12% | `#1D1E1F` | — | Page |
+| Accent | 4°, 89%, 55% | `#8C180F` | **1.79:1** | Fills only. **Never text or thin lines on dark** |
+
+WCAG AA needs 4.5:1 for normal text, and 3:1 for large text and essential UI graphics. Primary and Accent fail both as foregrounds. They work very well as fills under light text.
+
+Primary and Accent also have almost equal lightness (1.14:1 against each other). Never place them edge to edge to convey meaning, and never rely on blue versus red alone.
+
+### 4.2 Derived tokens (needed to make the palette work)
+
+| Token | Dark | Light | Use | Contrast (dark / light, on page) |
+|---|---|---|---|---|
+| `--background` | `#1D1E1F` | `#F7F8FA` | Page | — |
+| `--raised` | `#252628` | `#FFFFFF` | Cards, nav | — |
+| `--sunken` | `#161718` | `#EDEFF3` | Inputs, code | — |
+| `--foreground` | `#6690E3` | `#1D1E1F` | Body text | 5.30 / 15.71 |
+| `--heading` | `#E6EBF5` | `#1D1E1F` | Headings, button labels | 13.97 / 15.71 |
+| `--meta` | `#8F97A8` | `#5A6272` | Dates, captions | 5.69 / 5.77 |
+| `--link` | `#8AACF0` | `#0F398C` | Links, active state | 7.35 / 9.96 |
+| `--primary` | `#0F398C` | `#0F398C` | Fill | — |
+| `--primary-hover` | `#1649AE` | `#1649AE` | Fill hover | — |
+| `--accent` | `#8C180F` | `#8C180F` | Fill | — |
+| `--accent-hover` | `#A81D12` | `#A81D12` | Fill hover | — |
+| `--danger-text` | `#F0776C` | `#8C180F` | Errors | 6.01 / 8.77 |
+| `--border` | `#35373B` | `#DDE1E8` | Decorative dividers only | — |
+| `--border-strong` | `#6B7280` | `#7A8294` | Input and control outlines | 3.45 / 3.63 |
+
+On raised cards in dark mode, body text is 4.81:1. It passes, with little margin, so never lower its opacity.
+
+### 4.3 Usage rules
+
+- **Primary button:** `--primary` fill, `#E6EBF5` label (8.85:1), 1px `#6690E3` border so the shape reads on dark.
+- **Accent button:** `--accent` fill, `#E6EBF5` label (7.80:1). One per viewport.
+- **Never** put `#6690E3` text on Primary (3.36:1) or Accent (2.96:1).
+- **Links in body copy are underlined.** Link and body blues differ by only 1.39:1.
+- **Errors** use an icon and words, because red is also a brand color here.
+- **Suggested ratio:** 70% background and neutrals, 20% blue, under 5% red.
+
+### 4.4 Recommendation on body color
+
+`#6690E3` is the default, as you specified. I recommend `#E6EBF5` for long paragraphs (13.97:1 against 5.30:1) and keeping `#6690E3` for subheads and highlights. Blue paragraphs on charcoal pass AA but tire the eye in case studies. To switch, set `--foreground` to `#E6EBF5`.
+
+## 5. Typography
+
+| Role | Font | Notes |
 |---|---|---|
-| D1 | Dark by default, light as a first-class citizen, not an afterthought | Every token is defined in pairs from day one (§6), not retrofitted |
-| D2 | Typography is the hero, imagery is secondary | Oversized display headlines carry the page; the one portrait photo is treated graphically (grayscale/duotone), not literally |
-| D3 | One accent color, used sparingly | Prevents the "rainbow portfolio" look; accent reserved for CTAs, links, active states, and data highlights only |
-| D4 | Monospace = system/meta voice, Sans/Display = human voice | Every label like "eyebrow" text, timestamps, tags, and code-like content uses mono; headings/body use the humanist display/sans pair |
-| D5 | Every decorative element must degrade gracefully | Orbit lines/blobs are pure CSS/SVG background decoration — removable without breaking layout, hidden entirely under prefers-reduced-motion/small viewports where they'd clutter |
-| D6 | Content density scales down, not just font size | Mobile isn't "the desktop design squished" — cards stack, tables become stacked key-value rows, nav collapses to a sheet |
-| D7 | Admin ≠ Public visual language | Admin is a clean, light-default, high-density utility UI (shadcn defaults, minimal decoration) optimized for fast editing — not a showcase of the brand. Public site is the brand showcase. (§14) |
+| Display, headings, body | **Geist Sans** | From the template; matches the large clean sans in Figma A |
+| Labels, dates, tags | **Geist Mono** | Developer voice |
 
-# 4. Brand Identity
+The template also uses Fraunces, a serif, for section headings. I recommend dropping it: it clashes with the Figma direction and adds a font download.
 
-## 4.1 Wordmark / Logo
+| Token | Size (fluid) | Weight | Line height | Tracking |
+|---|---|---:|---:|---|
+| `display-marquee` | `clamp(4rem, 14vw, 13rem)` | 500 | 0.95 | -0.03em |
+| `display` | `clamp(2.5rem, 1.6rem + 4vw, 4.5rem)` | 500 | 1.05 | -0.02em |
+| `h2` | `clamp(2rem, 1.5rem + 2vw, 3.5rem)` | 500 | 1.1 | -0.02em |
+| `h3` | `clamp(1.25rem, 1.1rem + .6vw, 1.5rem)` | 600 | 1.25 | -0.01em |
+| `body-lg` | `1.125rem` → `1.25rem` | 400 | 1.55 | 0 |
+| `body` | `1rem` | 400 | 1.65 | 0 |
+| `meta` | `0.8125rem` | 500 | 1.4 | +0.04em |
 
-Proposed: No illustrated logo. Use a text-based monogram: PK set in the display font, bold weight, inside a subtle rounded-square or circle outline (echoing the "rounded-container device frame" from Reference 1) — used in the nav bar (public) and as the favicon source (simplified to just the two letters, high contrast, works at 16×16).
+Body text is never below 16px. Reading width is at most 68 characters. There is one `<h1>` per page.
 
-Nav wordmark (text form) uses the owner's name split across two lines on desktop nav-left exactly as Reference 1 does (Pratik / Kolambkar), collapsing to PK monogram only on mobile nav.
+## 6. Tokens as code
 
-## 4.2 Tone of Voice (copy guidelines, not just visuals)
-
-| Context | Tone | Example |
-|---|---|---|
-| Hero headline | Bold, confident, role-first | "Backend-Leaning / Full-Stack Engineer" |
-| Eyebrow labels | Terminal/code flavored, lowercase, slashed | .../about-me..., .../projects..., .../contact... |
-| Body/bio | First person, direct, no corporate jargon | "I build multi-tenant APIs and ML-powered services..." |
-| Buttons | Short, verb-first | "View Projects", "Download Resume", "Say Hello" |
-
-# 5. Typography System
-
-| Role | Font | Fallback Stack | Source |
-|---|---|---|---|
-| Display / Headings | Space Grotesk (Bold/Medium) | ui-sans-serif, system-ui | Google Fonts, free, self-hosted via next/font |
-| Body | Inter (Regular/Medium) | ui-sans-serif, system-ui | Google Fonts, free, self-hosted via next/font |
-| Monospace (labels, code, tags, meta) | JetBrains Mono (Regular/Medium) | ui-monospace, SFMono-Regular | Google Fonts, free, self-hosted via next/font |
-
-🔲 **Decision Needed:** Confirm this font trio, or substitute (e.g., "Satoshi" requires a license for commercial self-hosting beyond free tier terms — avoided for that reason; "General Sans" is fully free and a valid alternative to Space Grotesk if you prefer a slightly softer display face). Proposed: Space Grotesk / Inter / JetBrains Mono — all 100% free (SIL Open Font License), self-hostable, zero licensing risk.
-
-## 5.1 Type Scale (fluid, clamp()-based for responsiveness)
-
-| Token | Usage | Mobile (375px) | Desktop (1440px) | Weight | Font |
-|---|---|---:|---:|---:|---|
-| text-display-1 | Hero headline (e.g., "Full-Stack Developer") | 44px | 112px | 700 | Space Grotesk |
-| text-display-2 | Section titles ("Work", "Projects") | 32px | 72px | 700 | Space Grotesk |
-| text-h1 | Page titles (project detail, blog post H1) | 28px | 48px | 600 | Space Grotesk |
-| text-h2 | Sub-section headings | 22px | 32px | 600 | Space Grotesk |
-| text-h3 | Card titles | 18px | 22px | 600 | Space Grotesk |
-| text-body-lg | Lead paragraph / bio | 16px | 20px | 400 | Inter |
-| text-body | Standard body text | 14px | 16px | 400 | Inter |
-| text-small | Captions, helper text | 12px | 13px | 400 | Inter |
-| text-mono-label | Eyebrows, tags, nav items | 11px | 13px | 500 | JetBrains Mono, uppercase or lowercase+tracked |
-
-Line-height: 1.1 for display/h1, 1.3 for h2/h3, 1.6 for body — matches the tight-headline/loose-body pattern visible in all four references.
-
-Letter-spacing: Display headings: -0.02em (tight, per Reference 1 & 4's condensed-bold look). Mono labels: +0.08em (tracked out, terminal feel).
-
-# 6. Color System
-
-Two complete token sets, dark (default) and light, built around HSL CSS variables (shadcn/ui convention) so theme switching is a single class toggle (.dark on `<html>`), zero component-level conditional logic.
-
-## 6.1 Accent Color
-
-🔲 **Decision Needed.** Proposed default: Electric Lime/Mint (#9CFF57-family) — a single, high-contrast, slightly unconventional accent that reads as "developer/terminal" (distinct from the generic blue/purple SaaS look) and works well against near-black backgrounds (AA-contrast checked below). Alternatives below if you'd prefer a different personality:
-
-| Option | Hex (dark-mode accent) | Personality | Contrast on #0A0A0B bg |
-|---|---|---|---:|
-| A — Electric Lime (Proposed) | #A3FF4D | Terminal / hacker / energetic | 14.2:1 ✅ |
-| B — Cyan/Electric Blue | #4DD9FF | Clean / tech / calm | 11.8:1 ✅ |
-| C — Signal Orange | #FF7A45 | Warm / bold / confident | 8.9:1 ✅ |
-| D — Violet | #A78BFA | Modern SaaS / premium | 7.1:1 ✅ |
-
-All four pass WCAG AA (≥4.5:1) against the dark background; final pick is purely a taste call — tell me which, or confirm Option A.
-
-## 6.2 Dark Theme Tokens (default)
-
-| Token | HSL | Hex (approx) | Usage |
-|---|---|---|---|
-| --background | 240 6% 6% | #0A0A0B | Page background |
-| --background-raised | 240 5% 10% | #151517 | Cards, nav bar surface |
-| --background-sunken | 240 6% 4% | #060607 | Code blocks, inset wells |
-| --foreground | 0 0% 98% | #FAFAFA | Primary text |
-| --foreground-muted | 240 4% 65% | #A1A1AA | Secondary text, captions |
-| --border | 240 5% 18% | #2A2A2E | Card borders, dividers |
-| --border-strong | 240 5% 28% | #424248 | Hover/focus borders |
-| --accent | (from §6.1) | #A3FF4D | CTAs, links, active nav, highlights |
-| --accent-foreground | 240 6% 6% | #0A0A0B | Text/icons on accent-filled elements |
-| --destructive | 0 72% 51% | #DC2626 | Delete actions, error states (admin) |
-| --success | 142 71% 45% | #22C55E | Success toasts, "published" badges |
-| --warning | 38 92% 50% | #F59E0B | Draft badges, warnings |
-
-## 6.3 Light Theme Tokens
-
-| Token | HSL | Hex (approx) | Usage |
-|---|---|---|---|
-| --background | 0 0% 100% | #FFFFFF | Page background |
-| --background-raised | 240 5% 98% | #F7F7F8 | Cards |
-| --background-sunken | 240 5% 95% | #EFEFF1 | Code blocks |
-| --foreground | 240 6% 10% | #18181B | Primary text |
-| --foreground-muted | 240 4% 40% | #636369 | Secondary text |
-| --border | 240 6% 90% | #E4E4E7 | Dividers |
-| --border-strong | 240 6% 80% | #C6C6CB | Hover borders |
-| --accent | (same hue, darkened for contrast on white) | #5E9E17 (if Lime chosen) | CTAs, links |
-| --accent-foreground | 0 0% 100% | #FFFFFF | Text on accent-filled elements |
-
-Design rationale: The accent color is re-luminated, not reused identically, between themes — raw #A3FF4D on white fails contrast for text use, so the light-theme accent is a darkened variant of the same hue, keeping brand consistency while passing AA in both modes.
-
-## 6.4 Semantic Status Badges (Admin)
-
-| Status | Dark-mode Badge | Light-mode Badge |
-|---|---|---|
-| DRAFT | bg-warning/15 text-warning border-warning/30 | same tokens, auto-adjusted |
-| PUBLISHED | bg-success/15 text-success border-success/30 | same |
-| Featured flag | bg-accent/15 text-accent border-accent/30 | same |
-
-# 7. Spacing, Radius & Elevation
-
-## 7.1 Spacing Scale (Tailwind default 4px base, used consistently — no custom scale needed)
-
-0, 1(4px), 2(8px), 3(12px), 4(16px), 6(24px), 8(32px), 12(48px), 16(64px), 24(96px), 32(128px)
-
-Section vertical rhythm: `py-16` (mobile) → `py-32` (desktop) between major homepage sections, matching the generous breathing room in all four references.
-
-## 7.2 Radius Tokens
-
-| Token | Value | Usage |
-|---|---:|---|
-| --radius-sm | 8px | Input fields, small badges |
-| --radius-md | 16px | Cards, project thumbnails |
-| --radius-lg | 24px | Large content cards, modals |
-| --radius-full | 9999px | Pills — nav, buttons, tags, avatar frames |
-| --radius-container | 32px | The outer "device-frame" container wrapping the whole homepage (Reference 1 pattern) — desktop only, becomes 0 on mobile |
-
-## 7.3 Elevation (dark-theme shadows are subtle — glow, not drop-shadow, reads better on near-black)
-
-| Token | Value | Usage |
-|---|---|---|
-| --shadow-card | `0 1px 2px rgba(0,0,0,0.4)` | Default card rest state |
-| --shadow-card-hover | `0 8px 24px rgba(0,0,0,0.5), 0 0 0 1px var(--border-strong)` | Card hover lift |
-| --shadow-accent-glow | `0 0 32px hsl(var(--accent) / 0.25)` | Primary CTA hover, hero decorative elements |
-
-# 8. Iconography & Imagery
-
-| Asset Type | Treatment |
-|---|---|
-| UI icons (nav, social, buttons) | Lucide icons (already shadcn/ui's default set) — consistent 1.5px stroke, 20–24px, matches the thin-line icon style in Reference 4's "Core Capabilities" |
-| Skill/tech icons | Simple-Icons (brand icons for React, Node, PostgreSQL, etc.) rendered monochrome (currentColor) in dark mode, never full-color logos — keeps the mono/grayscale discipline |
-| Profile/about photography | Grayscale or duotone treatment (CSS filter: grayscale(1) contrast(1.1)), matching References 1 & 2 — a color photo of the owner is desaturated site-wide for visual consistency; full color only appears via the accent color overlay/border, never in the image itself |
-| Project screenshots (gallery) | Shown in full color, framed in a rounded card with a 1px border (--border) and subtle inner shadow — screenshots are the one place color imagery is allowed, since they represent real product UI |
-| Decorative background | Thin (1px) SVG circle/orbit outlines (stroke: var(--border), opacity: 0.4), large radius (400–600px), positioned absolutely, pointer-events-none, hidden below md breakpoint to avoid mobile clutter and hidden under prefers-reduced-motion: reduce if animated |
-| OG Image template | Auto-generated via @vercel/og at build/revalidate time: dark background, name + role in display font, accent-colored underline — consistent per project/post, not manually designed each time |
-
-# 9. Motion & Animation Guidelines
-
-| Interaction | Animation | Library | Duration/Easing |
-|---|---|---|---|
-| Hero headline entrance | Word-by-word or line-by-line fade+slide-up on initial load | Framer Motion | 0.6s, ease-out, staggered 0.08s per line |
-| Tagline typing effect | Typewriter cycling through role variants (e.g., "Full-Stack Engineer" → "Backend Developer" → "AI-Assisted Builder") | Framer Motion or lightweight custom hook | 60ms/char, 2s hold, 400ms erase |
-| Card hover (projects, blog) | Lift (translateY(-4px)) + shadow-card-hover + border brightens to --border-strong | Framer Motion whileHover | 0.2s ease-out |
-| Scroll-reveal (sections) | Fade+slide-up, triggered once at 20% viewport intersection | Framer Motion useInView | 0.5s ease-out |
-| Nav pill active state | Background slides between items (shared layout animation) | Framer Motion layoutId | 0.3s spring |
-| Page transitions | None global (avoid jank on ISR pages); only the admin SPA may have subtle route fade | Framer Motion AnimatePresence (admin only) | 0.15s |
-| Orbit/decorative circles | Extremely slow rotation (60–120s linear loop), near-imperceptible, purely ambient | Framer Motion or CSS @keyframes | linear, infinite |
-| Reduced motion | All of the above disabled/replaced with instant opacity swap when prefers-reduced-motion: reduce | CSS media query + Framer Motion's useReducedMotion() | — |
-
-Performance rule: Only transform and opacity are animated (GPU-cheap) — never width, height, top/left, satisfying the LCP/CLS performance targets in the PRD.
-
-# 10. Core Component Specifications
-
-## 10.1 Navigation Bar (Public)
-
-Shape: Floating pill/rounded-rectangle bar (radius-full or radius-lg), --background-raised, 1px --border, sits with margin from viewport edges (not edge-to-edge) — directly from Reference 1.  
-Content: Left — name/monogram. Center — nav links (About, Projects, Blog, Contact) as mono-label pills, active item highlighted with --accent text + subtle background. Right — theme toggle (sun/moon icon) + (optional) resume download icon button.  
-Mobile (<768px): Collapses to monogram + hamburger → full-screen sheet menu with large display-font links, matching D6.  
-Behavior: Sticky, slightly shrinks/adds blur backdrop (`backdrop-blur-md`, `bg-background/80`) on scroll past hero.
-
-## 10.2 Buttons
-
-| Variant | Shape | Style | Usage |
-|---|---|---|---|
-| Primary | radius-full, filled --accent bg, --accent-foreground text | Bold, high-contrast | "View Projects", "Download Resume", form submit |
-| Secondary | radius-full, 1px --border, transparent bg | — | "View Case Study", nav CTA |
-| Icon-only circular | radius-full, 40×40px, --background-raised bg | Paired next to primary pill buttons (arrow-right icon), exact pattern from Reference 1's "Projects →" compound button | Carousel controls, "read more" arrows |
-| Ghost/text | No border/bg, --accent on hover | — | Inline links, "Mark as read" in admin |
-| Destructive | radius-full, --destructive bg | — | Admin delete confirmations only |
-
-All buttons: `px-6 py-3` (desktop), min 44×44px touch target (mobile, WCAG target size), visible `:focus-visible` ring (`ring-2 ring-accent ring-offset-2 ring-offset-background`).
-
-## 10.3 Tags / Tech Pills
-
-Small radius-full pills, --background-raised bg, 1px --border, text-mono-label, used for: project tech stack tags, blog post tags, skill badges. Active/selected filter state: --accent border + text.
-
-## 10.4 Cards
-
-| Card Type | Structure |
-|---|---|
-| Project card | Thumbnail (16:9, radius-md, color image) → title (h3) → one-line summary (text-body, muted) → tag pills row → featured badge (top-right corner, accent) |
-| Skill category card | Bordered radius-md card (--background-raised), category label (h3) + tech list as comma-or-slash-separated text-mono-label row — directly mirrors Reference 1's Front-end/Styles/Back-end cards |
-| Blog card | Cover image (duotone treatment allowed) → mono-label meta row (date · reading time) → title → excerpt → tag pills |
-| Stat block | Large display-2-scale number + small mono label underneath, 4-column row on desktop / 2×2 grid on mobile — from Reference 4 |
-| Testimonial card | Quote mark glyph (accent color) → italicized quote (text-body-lg) → avatar (grayscale, circular) + name/role |
-
-## 10.5 Timeline (Experience / Education)
-
-Two responsive modes of the same data:
-
-- **Desktop:** Table-row style exactly like Reference 1 — columns: Dates | Org | Role · Stack, with a subtle hover highlight row (--background-raised), bottom border dividers.
-- **Mobile:** Collapses to stacked card-per-entry: dates as a small mono label, org name bold, role/stack below — never a literal squeezed table.
-
-## 10.6 Social Link Pills
-
-radius-full, icon + label, --background-raised bg, 1px --border, hover → --border-strong + slight lift. Row wraps on mobile. Matches Reference 1's GitHub/LinkedIn/Telegram row exactly.
-
-## 10.7 Forms (Contact, Admin)
-
-Inputs: radius-sm, --background-sunken bg, 1px --border, focus → --accent border + glow ring.  
-Labels: text-small, --foreground-muted, positioned above field (not floating — clearer for accessibility/screen readers).  
-Validation errors: inline below field, --destructive text, role="alert", announced to screen readers.  
-Honeypot field: visually hidden (sr-only + tabindex="-1", not display:none alone, to better fool simple bots while remaining inaccessible to real users).
-
-## 10.8 Admin-Specific Components
-
-Data table (projects, blog posts, messages lists): shadcn Table component, light-default, dense rows, inline status badges, row-hover action icons (edit/delete/reorder handle).  
-Drag handle: Dedicated 24px grip icon column, cursor-grab, using @dnd-kit/sortable (recommended library — accessible, keyboard-operable drag-and-drop, unlike plain HTML5 DnD).  
-Rich text editor (Tiptap): Bordered radius-md container, sticky toolbar on scroll, matches admin's light/utility theme regardless of public site's dark default.  
-Toast notifications: Bottom-right, shadcn Sonner, used for save/publish/error feedback per Architecture.md §8/§12 flows.
-
-# 11. Page Blueprints
-
-## 11.1 Home (/)
-
-```text
-[Floating Nav Pill: Name | About Projects Blog Contact | Theme Toggle]
-
-[Hero]
-  eyebrow: .../ hello-world ...
-  display-1: "Backend-Leaning"
-  display-1 (line 2, right-aligned per Ref 1): "Full-Stack Engineer"
-  [Primary pill button: "View Projects →"]
-  body-lg: short bio (2-3 lines)
-  [Social pill row: GitHub / LinkedIn / Email]
-  (decorative orbit circle, top-right, behind content)
-
-[Stats bar] — "2+ Internships · 3+ Projects Shipped · 8.52 CGPA · Open to Work"
-  (adapted from Ref 4's stat row to fit an undergrad's real numbers — no inflated metrics)
-
-[Featured Projects] — 3-card grid (Deskwise, IoT Safety Device, RideEasy), "View all →" link
-
-[About teaser] — eyebrow: .../about-me..., 2-column: bio excerpt (left) + grayscale photo (right), "Read more →"
-
-[Skills preview] — grouped cards (Frontend/Backend/Databases/Tools/AI-ML), from Ref 1 pattern
-
-[Experience/Work] — display-2 "Work" heading + timeline table (Persistent Systems, S3C Labs)
-
-[Latest blog posts] — 3-card row (hidden entirely if Blog toggled off in Site Settings)
-
-[Contact CTA band] — full-width accent-gradient or dark card, "Let's build something" headline + button, from Ref 4's footer CTA pattern
-
-[Footer] — mono-label copyright, social icons repeat, sitemap links
-```
-
-## 11.2 About (/about)
-
-Eyebrow + display-2 "About Me" → long-form bio (rich text from admin) → grayscale portrait → resume download button (pill, icon) → "Open to work" status badge (pulsing dot + label, accent color) → Education section (card list) → Certifications (card grid, icon + issuer + year).
-
-## 11.3 Projects (/projects)
-
-Filter bar: search input (mono placeholder `grep project...`) + tag pill multi-select (tech filter) → responsive grid (3-col desktop / 1-col mobile) of project cards → empty state illustration if filters return nothing.
-
-## 11.4 Project Detail (/projects/[slug])
-
-Hero: title (h1) + tag pills + live/GitHub link buttons → cover image → structured case study sections (Problem / Approach / Stack / Challenges / Outcome) each with a mono-label eyebrow → image gallery (lightbox on click) → "Next project →" footer nav.
-
-## 11.5 Blog List / Post (/blog, /blog/[slug])
-
-List: card grid identical pattern to projects but with date/reading-time meta. Post: h1, meta row, Tiptap-rendered content with styled code blocks (--background-sunken, syntax highlighting via shiki or rehype-pretty-code), tag pills, RSS link in footer.
-
-## 11.6 Contact (/contact)
-
-Split layout: left — heading + direct email + social pills; right — form (name/email/message + honeypot) with clear success/error states inline (no page reload, optimistic UI with Framer Motion check-mark animation on success).
-
-## 11.7 404 / Error Pages
-
-Large display-1 "404" in accent color, short mono-label message, single button back to home — minimal, on-brand, not a generic Next.js default page.
-
-## 11.8 Admin — Login (/admin/login)
-
-Centered card, light theme default (see §14), logo monogram, email/password fields, generic error message on failure ("Invalid email or password" — never reveals which field was wrong), cold-start loading state exactly per Architecture.md §7.1.
-
-## 11.9 Admin — Dashboard Shell (/admin/*)
-
-Persistent left sidebar (collapsible on mobile to a drawer): nav grouped by Content / Settings / Inbox / System (Audit Log, Backup). Top bar: page title + primary action button (e.g., "+ New Project") + owner avatar/logout menu. Main content area: data tables, forms, drag-and-drop lists per module.
-
-# 12. Responsive Strategy
-
-| Breakpoint | Width | Key Adaptations |
-|---|---|---|
-| xs | 320–479px | Single column everywhere; nav → hamburger sheet; timeline → stacked cards; outer "device-frame" container radius → 0, full-bleed |
-| sm | 480–767px | Slightly larger type scale steps in; 2-col stat grid |
-| md | 768–1023px | 2-col project/blog grids; nav pill bar appears; decorative circles start appearing |
-| lg | 1024–1279px | 3-col grids; full desktop nav; timeline table mode |
-| xl | 1280px+ | Max content width 1440px centered, generous side margins, full decorative treatment |
-
-All breakpoints map directly to Tailwind's default scale (sm/md/lg/xl/2xl) — no custom breakpoints needed, reducing config surface.
-
-# 13. Accessibility & Theming Rules
-
-| Requirement | Implementation |
-|---|---|
-| Contrast ≥ 4.5:1 body text, ≥3:1 large text | Verified per token in §6; re-verify any manually-chosen accent override before shipping |
-| Keyboard navigation | All interactive elements reachable via Tab, visible :focus-visible ring (never outline: none without replacement) |
-| prefers-reduced-motion | Disables hero text stagger, typewriter effect becomes static text, orbit rotation stops, card hover lift becomes opacity-only |
-| Theme persistence | Stored in localStorage + respects prefers-color-scheme on first visit; toggle in nav; no flash of wrong theme — theme class applied via inline script in <head> before hydration (standard Next.js dark-mode pattern) |
-| Screen reader labels | All icon-only buttons have aria-label; decorative SVG circles have aria-hidden="true" |
-| Form accessibility | Labels explicitly associated (htmlFor), errors use aria-describedby + role="alert" |
-| Color is never the only signal | Status badges (Draft/Published) pair color with text label + icon, not color alone |
-
-# 14. Admin UI Design System (Deliberately Distinct)
-
-Per Principle D7, the admin dashboard uses a separate, narrower design system — optimized for data density and editing speed, not brand expression:
-
-| Aspect | Public Site | Admin Dashboard |
-|---|---|---|
-| Default theme | Dark | Light (better for long-form content editing/reading, reduces eye strain comparing form fields) — dark mode still available as a toggle for consistency |
-| Typography | Space Grotesk display + Inter body | Inter only (no display font) — utilitarian |
-| Decoration | Orbit circles, gradients, glow shadows | None — flat, shadcn-default surfaces only |
-| Radius | Full pills, large rounded cards | Smaller radii (sm/md only), standard shadcn density |
-| Color usage | Single accent used sparingly | Accent + full semantic palette (success/warning/destructive) used functionally throughout tables/badges |
-| Component source | Custom-styled on top of shadcn primitives | Unmodified shadcn/ui defaults wherever possible, to maximize build speed and accessibility guarantees that ship with shadcn out of the box |
-
-This split is intentional and reduces Phase 4 build time significantly — the admin doesn't need bespoke visual design, just a clean, fast, accessible shadcn implementation with your content model wired in.
-
-# 15. Design Tokens as Code
-
-## 15.1 apps/web/app/globals.css (excerpt)
+`frontend/app/globals.css`. Keep these as **HEX**: the template's shader reads `--background` and cannot parse bare HSL triplets.
 
 ```css
-@layer base {
-  :root {
-    /* Light theme (admin default / public toggle) */
-    --background: 0 0% 100%;
-    --background-raised: 240 5% 98%;
-    --background-sunken: 240 5% 95%;
-    --foreground: 240 6% 10%;
-    --foreground-muted: 240 4% 40%;
-    --border: 240 6% 90%;
-    --border-strong: 240 6% 80%;
-    --accent: 88 70% 35%;          /* darkened lime for AA on white */
-    --accent-foreground: 0 0% 100%;
-    --destructive: 0 72% 51%;
-    --success: 142 71% 40%;
-    --warning: 38 92% 45%;
-    --radius-sm: 0.5rem;
-    --radius-md: 1rem;
-    --radius-lg: 1.5rem;
-    --radius-full: 9999px;
-  }
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-  .dark {
-    /* Dark theme (public default) */
-    --background: 240 6% 6%;
-    --background-raised: 240 5% 10%;
-    --background-sunken: 240 6% 4%;
-    --foreground: 0 0% 98%;
-    --foreground-muted: 240 4% 65%;
-    --border: 240 5% 18%;
-    --border-strong: 240 5% 28%;
-    --accent: 88 100% 65%;         /* full lime for dark bg */
-    --accent-foreground: 240 6% 6%;
-    --destructive: 0 72% 51%;
-    --success: 142 71% 45%;
-    --warning: 38 92% 50%;
+:root {
+  --background: #f7f8fa;   --raised: #ffffff;        --sunken: #edeff3;
+  --foreground: #1d1e1f;   --heading: #1d1e1f;       --meta: #5a6272;
+  --link: #0f398c;         --danger-text: #8c180f;
+  --primary: #0f398c;      --primary-hover: #1649ae;
+  --accent: #8c180f;       --accent-hover: #a81d12;  --on-fill: #e6ebf5;
+  --border: #dde1e8;       --border-strong: #7a8294;
+  --ring: #0f398c;
+}
+
+.dark {
+  --background: #1d1e1f;   --raised: #252628;        --sunken: #161718;
+  --foreground: #6690e3;   --heading: #e6ebf5;       --meta: #8f97a8;
+  --link: #8aacf0;         --danger-text: #f0776c;
+  --border: #35373b;       --border-strong: #6b7280;
+  --ring: #8aacf0;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-foreground: var(--foreground);
+  --color-heading: var(--heading);
+  --color-meta: var(--meta);
+  --color-link: var(--link);
+  --color-danger: var(--danger-text);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-on-fill: var(--on-fill);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-ring: var(--ring);
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  body { background: var(--background); color: var(--foreground); }
+  h1, h2, h3 { color: var(--heading); }
+  :focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+  /* Light ring on brand-filled surfaces, where the blue ring would vanish. */
+  .on-fill :focus-visible { outline-color: var(--on-fill); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 ```
 
-## 15.2 apps/web/tailwind.config.ts (excerpt)
+## 7. Layout, spacing and shape
 
-```typescript
-import type { Config } from "tailwindcss";
+- **Container:** 1100px for content, 1248px for hero and footer. Gutters 24px on mobile, 40px from `sm`.
+- **Spacing:** 4px base. Sections are 80px apart on mobile and 112–128px on desktop.
+- **Radius:** inputs 8px, buttons 12px, cards 24px, hero and contact panels 32px, pills and nav fully round.
+- **Site frame:** 10px rails with rounded inner top corners (from the template), hidden below 850px.
+- **Elevation:** 1px border first. Shadow only on hover: `0 10px 24px -8px rgb(0 0 0 / .6)`.
 
-const config: Config = {
-  darkMode: ["class"],
-  content: ["./app/**/*.{ts,tsx}", "./components/**/*.{ts,tsx}"],
-  theme: {
-    extend: {
-      colors: {
-        background: "hsl(var(--background))",
-        "background-raised": "hsl(var(--background-raised))",
-        "background-sunken": "hsl(var(--background-sunken))",
-        foreground: "hsl(var(--foreground))",
-        "foreground-muted": "hsl(var(--foreground-muted))",
-        border: "hsl(var(--border))",
-        "border-strong": "hsl(var(--border-strong))",
-        accent: {
-          DEFAULT: "hsl(var(--accent))",
-          foreground: "hsl(var(--accent-foreground))",
-        },
-        destructive: "hsl(var(--destructive))",
-        success: "hsl(var(--success))",
-        warning: "hsl(var(--warning))",
-      },
-      fontFamily: {
-        display: ["var(--font-space-grotesk)", "sans-serif"],
-        sans: ["var(--font-inter)", "sans-serif"],
-        mono: ["var(--font-jetbrains-mono)", "monospace"],
-      },
-      borderRadius: {
-        sm: "var(--radius-sm)",
-        md: "var(--radius-md)",
-        lg: "var(--radius-lg)",
-        full: "var(--radius-full)",
-      },
-      boxShadow: {
-        card: "0 1px 2px rgba(0,0,0,0.4)",
-        "card-hover": "0 8px 24px rgba(0,0,0,0.5), 0 0 0 1px hsl(var(--border-strong))",
-        "accent-glow": "0 0 32px hsl(var(--accent) / 0.25)",
-      },
-      fontSize: {
-        "display-1": "clamp(2.75rem, 2rem + 4vw, 7rem)",
-        "display-2": "clamp(2rem, 1.5rem + 3vw, 4.5rem)",
-      },
-    },
-  },
-  plugins: [require("tailwindcss-animate")],
-};
+## 8. Hero (signature element)
 
-export default config;
+```text
+┌───────────────────────────────────────────────────────────┐
+│              [ Home  Work  About  Blog  Contact  ☾ ]      │
+│  (flow shader: blue to red, fading into background)       │
+│                                                           │
+│  Hello, I'm Pratik                        ┌────────┐      │
+│  Full-Stack & Applied-ML                  │ PHOTO  │      │
+│  Developer                             ╭──┤cut-out ├──╮   │
+│  One or two lines of proof.           ╱   │        │   ╲  │
+│  [ View work → ] [ Resume ↓ ]        ╱  blue half-disc  ╲ │
+│  GitHub · LinkedIn · Email                                │
+│ ════ DEVELOPER · BUILDER · DEVELOPER ═══ (decorative) ═══ │
+└───────────────────────────────────────────────────────────┘
 ```
 
-# 16. Design QA Checklist (Acceptance Criteria for Phase 5)
+- **Desktop:** two columns, text left and portrait right.
+- **Mobile:** name, headline and primary CTA first, then the portrait at no more than 70vw wide.
+- **Headline:** "Full-Stack & Applied-ML Developer". The earlier "Backend-Leaning" reads as a caveat and leaves out your ML work.
+- **Giant word band:** crosses the lower third of the portrait, clear of the face. It is `aria-hidden`, and moves only with scroll. A looping marquee would need a pause control.
+- **CTAs:** "View work" (accent), "Resume" (outlined).
+- No typewriter effect: it hides your role while it types.
 
-- [ ] Theme toggle produces zero flash-of-unstyled-theme on reload
-- [ ] All interactive elements pass axe-core automated scan (Playwright a11y test, per PRD §14)
-- [ ] Lighthouse Accessibility ≥ 95 confirmed on Home, Projects, Blog, Contact
-- [ ] Every color pairing in §6 manually contrast-checked (not just assumed from HSL math)
-- [ ] Hero, project cards, and timeline verified at 320px width with no horizontal scroll
-- [ ] prefers-reduced-motion verified to disable all non-essential animation
-- [ ] Admin UI fully operable with keyboard only (tab through a full "create project" flow)
-- [ ] Decorative SVGs confirmed aria-hidden and excluded from screen reader tree
+### 8.1 Your photo
 
-# 17. Open Decisions Needed
+**Source file on your machine:**
 
-| # | Decision | Proposed Default |
-|---:|---|---|
-| 1 | Font trio: Space Grotesk / Inter / JetBrains Mono — confirm or substitute | Confirm as proposed |
-| 2 | Accent color: Lime / Cyan / Orange / Violet (§6.1) | Electric Lime (#A3FF4D) |
-| 3 | Default public theme: Dark (matches all 4 references) vs. Light default with dark opt-in | Dark default |
-| 4 | Will you provide a real headshot/photo for grayscale treatment, or should Phase 5 ship with an illustrated/avatar placeholder until provided? | Placeholder avatar until photo supplied |
-| 5 | Stats bar numbers (§11.1) — confirm using real figures (2 internships, 3 projects, 8.52 CGPA) rather than placeholder/inflated metrics | Use real figures only |
+```text
+C:\Users\kolam\Desktop\Projects\kolambkarpratik\frontend\public\1798090395356-bd5ad07c-7f90-4032-a3db-b83a562d8f48-01a2a686-aed6-7d42-8702-d921a3275149-Photoroom.png
+```
+
+Make a copy with a readable name (PowerShell):
+
+```powershell
+cd C:\Users\kolam\Desktop\Projects\kolambkarpratik\frontend\public
+Copy-Item ".\1798090395356-bd5ad07c-7f90-4032-a3db-b83a562d8f48-01a2a686-aed6-7d42-8702-d921a3275149-Photoroom.png" ".\pratik.png"
+```
+
+Files in `public/` are served from the root, so the path in code is `/pratik.png`. Never use the `C:\` path in code.
+
+**Check before shipping.** This spec was written without viewing the image.
+- The background is truly transparent, with clean edges around the hair.
+- There is no Photoroom watermark.
+- The longest side is at least 1200px.
+- Hair and clothing stay distinct from both the blue disc and the dark page.
+
+**Treatment:** grayscale by default, full color on hover. It also appears, smaller, on `/about`. The template's two-image WebGL morph needs a second pose, so this spec uses a CSS transition instead.
+
+```tsx
+// frontend/components/hero/portrait.tsx
+"use client";
+
+import Image from "next/image";
+import { useEffect, useRef, useState } from "react";
+
+export function Portrait() {
+  const [failed, setFailed] = useState(false);
+  const ref = useRef<HTMLImageElement>(null);
+
+  // Catches a load error that happened before React hydrated.
+  useEffect(() => {
+    const img = ref.current;
+    if (img?.complete && img.naturalWidth === 0) setFailed(true);
+  }, []);
+
+  return (
+    <div className="group relative mx-auto aspect-[4/5] w-full max-w-[420px]">
+      {/* Decorative shape behind the cut-out */}
+      <div aria-hidden="true" className="absolute inset-x-0 bottom-0 aspect-square rounded-t-full bg-primary" />
+      {failed ? (
+        <span className="absolute inset-0 grid place-items-center text-6xl text-on-fill" role="img" aria-label="Pratik Kolambkar">
+          PK
+        </span>
+      ) : (
+        <Image
+          ref={ref}
+          src="/pratik.png"
+          alt="Portrait of Pratik Kolambkar"
+          fill
+          sizes="(min-width: 768px) 420px, 70vw"
+          loading="eager"
+          fetchPriority="high"
+          onError={() => setFailed(true)}
+          className="object-contain object-bottom grayscale transition-[filter] duration-500 group-hover:grayscale-0"
+        />
+      )}
+    </div>
+  );
+}
+```
+
+### 8.2 Backdrop shader
+
+Reuse `ShaderFlow` from the template with your colors:
+
+```tsx
+<div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 -z-10 h-[56rem] overflow-hidden opacity-10 dark:opacity-40">
+  <ShaderFlow
+    colorLowA={[0.059, 0.224, 0.549]}  // #0F398C
+    colorHighA={[0.549, 0.094, 0.059]} // #8C180F
+    brightness={1}                     // template passes 3, which washes these colors out
+    iterations={10}
+    flowSpeed={[0, 0.1]}
+  />
+</div>
+```
+
+- **Keep opacity at or below 0.40 in dark and 0.10 in light.** At these values text over the brightest area stays at 4.5:1 or better. Much above 0.42 in dark, body text fails.
+- Cost grows with pixels × iterations per frame. The template caps this canvas's pixel ratio at 1.
+- Without WebGL, the plain background remains.
+
+## 9. Motion
+
+| Interaction | Behaviour | Timing | Reduced motion |
+|---|---|---|---|
+| Entrance | Fade and 12px rise, once | 500ms, `cubic-bezier(.22,1,.36,1)` | Instant |
+| Nav indicator | Slides to active item | Spring 380 / 32 | Instant |
+| Project card hover | 4px lift, image scale 1.04 | 400ms | Border change only |
+| Portrait | Grayscale to color | 500ms | Instant |
+| Giant word band | Horizontal shift tied to scroll | Scroll-linked | Static |
+| Theme switch | Circular reveal | 700ms | Instant |
+| Smooth scroll | Lenis (optional) | — | Off |
+
+Use `motion/react`. Animate `transform` and `opacity`; the portrait filter is the one exception.
+
+## 10. Components
+
+| Component | Specification |
+|---|---|
+| **Nav** | Fixed pill, 24px from top, `--raised`, 1px border. Active item gets the sliding indicator and `aria-current="page"`. Below 640px, collapse to "PK" plus a menu sheet; five labels and a toggle will not fit at 320px |
+| **Buttons** | 44px minimum height, 12px radius. Accent, primary, outline (`--border-strong`), text |
+| **Project card** | 16:10 real screenshot, title, one-line outcome, stack chips, role and year. The whole card is one link, with visible focus |
+| **Skills bento** | Frontend, Backend, Data, AI/ML, Tools. Monochrome icons with text names. No skill percentage bars |
+| **Timeline** | Two columns with a dotted spine on desktop, stacked cards on mobile. Do not collapse two entries |
+| **Stat strip** | Small and factual, for example "2 industry roles · 8.52 CGPA · Open to work" |
+| **Contact panel** | 32px radius, faint shader, copy-email button with a polite live-region "Copied", fallback `mailto:` if the clipboard fails |
+| **Circular CTA** | 160px accent circle, "Get in touch". A normal full-width button on mobile |
+| **Footer** | `--primary` band with `.on-fill`, oversized "Pratik" in `#E6EBF5`, social links, sitemap, template credit |
+| **Forms** | Label above, `--sunken` fill, `--border-strong` outline, inline errors linked with `aria-describedby`, honeypot, server-side validation and rate limit |
+
+## 11. Page blueprints
+
+### 11.1 Home `/`
+
+1. Hero
+2. Stat strip
+3. Featured work (2×2 grid, or 3 across if only three are ready)
+4. About statement with "More about me"
+5. Skills bento
+6. Experience
+7. Latest posts (hidden when the blog is off or empty)
+8. Contact panel with circular CTA
+9. Footer
+
+Use a CSS **grid** for projects. The template uses CSS columns, which orders cards down each column rather than across.
+
+### 11.2 Other pages
+
+| Route | Content |
+|---|---|
+| `/projects` | Search and tag filters, 2-column grid, clear empty state with "Reset filters" |
+| `/projects/[slug]` | Title, stack, live and code links, cover, then Problem, Role, Architecture, Trade-offs, Results, and next project |
+| `/about` | Bio, portrait, experience, education, certifications, skills, resume |
+| `/blog`, `/blog/[slug]` | List with date and reading time; readable article column; highlighted code; RSS |
+| `/contact` | Email and socials beside a form with sending, success and failure states that keep the typed text |
+| 404 and error | Short message and a way home; the error page offers retry |
+
+Starting projects: **Deskwise, IoT Safety Device, RideEasy**. If your RAG cost router is ready to demo, give it a slot; it best supports the applied-ML headline.
+
+## 12. Admin
+
+The admin is a utility tool, not a showcase: light default, shadcn/ui components, Geist Sans, radius 8–12px, no shader or marquee.
+
+- **Shell:** sidebar (Content, Settings, Inbox, System), drawer on mobile, page title with one primary action.
+- **Lists:** dense tables with status shown as icon plus text; keyboard-operable reordering with `@dnd-kit/sortable`.
+- **Editing:** Tiptap editor, unsaved-changes warning, confirm before delete, toasts for save and failure.
+- **Login:** one generic failure message, rate limiting, and authorization enforced on the server.
+
+## 13. Accessibility and performance targets
+
+- WCAG 2.1 AA in both themes; full keyboard operation; skip link; 320px width with no horizontal scroll.
+- Theme follows the stored choice, otherwise dark, with no flash on load.
+- Targets on a mid-range phone: LCP under 2.5s, CLS under 0.1, INP under 200ms, Lighthouse accessibility at least 95.
+- Load the shader after the main content and pause it off screen.
+
+## 14. Template issues to fix when adapting
+
+Found by reading the template source:
+
+1. Project cards show a pointer cursor but contain no link.
+2. Backdrop and contact shaders use `brightness` 3, which distorts your colors.
+3. The portrait's animation loop has no off-screen pause (moot if you use the component above).
+4. Project images are Dribbble placeholders owned by others.
+
+## 15. Edge cases
+
+| Case | Expected behaviour |
+|---|---|
+| Photo missing | "PK" monogram |
+| WebGL or JavaScript effects unavailable | Content and links still readable |
+| Long project title or many tags | Wraps; show up to 4 tags, then "+N" |
+| No projects, posts or experience | Section hidden on public pages; guidance in admin |
+| Touch device | Nothing essential depends on hover |
+| 200% zoom | Columns stack; nav switches to the menu |
+| Resume file missing | Hide the button; never ship a dead link |
+
+## 16. Build order
+
+1. Tokens, fonts and theme toggle
+2. Frame, nav and footer
+3. Hero with photo, without effects
+4. Project cards and case-study page
+5. About, skills, experience, contact
+6. Shader, word band and hover effects
+7. Admin, then the QA below
+
+## 17. Acceptance checklist
+
+- [ ] `/pratik.png` loads in production and was checked for edges and watermark
+- [ ] No Primary or Accent text on dark surfaces
+- [ ] axe scan clean in both themes; keyboard pass done
+- [ ] Verified at 320, 768, 1280 and 1920px
+- [ ] Reduced-motion and no-WebGL passes done
+- [ ] No template demo content remains; credit present
+- [ ] Every number and claim on the site is true and current
+
+## 18. Open decisions
+
+| Decision | Recommendation |
+|---|---|
+| Body text color (section 4.4) | `#E6EBF5` for paragraphs |
+| Headline | "Full-Stack & Applied-ML Developer" |
+| Featured projects | Include the RAG router if demo-ready |
+| Blog at launch | Off until there are at least 3 posts |
+| Phone number on the site | Leave it off; email and LinkedIn are enough |

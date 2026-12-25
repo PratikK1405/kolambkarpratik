@@ -314,15 +314,15 @@ Public site images are served through a public bucket and optimized by `next/ima
 
 ## 8. Data Model Overview
 
-The business domain comprises **20 tables**: 18 core entities, plus 2 join tables (`ProjectTag`, `BlogPostTag`). It supports the portfolio, admin CMS, content versioning, and analytics.
+The business domain comprises **21 tables**: 19 core entities, plus 2 join tables (`ProjectTag`, `BlogPostTag`). It supports the portfolio, admin CMS, content versioning, and analytics.
 
-> **Authoritative Specification:** For complete Prisma schemas, column definitions, foreign key constraints, indexes, and the fractional reordering algorithm, see [Database.md](./docs/Database.md). *(Phase 2 deliverable; if the file is not yet present, this table is the working definition. Links are relative, not `file://`.)*
+> **Authoritative Specification:** For complete Prisma schemas, column definitions, foreign key constraints, indexes, and the fractional reordering algorithm, see [Database.md](./Database.md) (Phase 2 deliverable).
 
 ### 8.1 Core Entities
 
 | Entity | Purpose | Key Relations |
 |---|---|---|
-| AdminUser | The single owner account (includes persisted lockout fields: `failedAttempts`, `lockedUntil`) | 1–many RefreshToken, AuditLog |
+| AdminUser | The single owner account (includes persisted lockout fields: `failedLoginAttempts`, `lockedUntil`) | 1–many RefreshToken, AuditLog |
 | RefreshToken | Rotating session tokens (httpOnly cookie reference) | belongs to AdminUser |
 | Profile | Singleton — hero/about content, status toggle, `currentResumeId` | has many SocialLink; references Media |
 | SocialLink | GitHub/LinkedIn/etc, ordered | belongs to Profile |
@@ -350,44 +350,25 @@ The business domain comprises **20 tables**: 18 core entities, plus 2 join table
 
 The API follows RESTful principles under the `/api/v1` namespace with standard JSON response envelopes, pagination, and caching headers.
 
-> **Authoritative Specification:** The complete endpoint catalog, request/response JSON schemas, error codes, and query parameters are maintained in [API.md](./docs/API.md).
+> **Authoritative Specification:** The complete endpoint catalog, request/response JSON schemas, error codes, and query parameters are maintained in [API.md](./API.md).
 
 ### 9.1 Conventions Summary
 
-| Convention | Decision | Authoritative Details |
-|---|---|---|
-| Base path | `/api/v1` | See [API.md §1](./docs/API.md#1-conventions) |
-| Response envelope | Standard `{ success, data, error, meta, warning }` shape | See [API.md §1.1](./docs/API.md#11-response-envelope) |
-| Pagination | Offset-based (`page`, `pageSize`, `sort`, `search`) | See [API.md §1.5](./docs/API.md#15-pagination) |
-| Caching | Public GETs cached; admin/auth `no-store` | See [API.md §1.6](./docs/API.md#16-caching-headers) |
-| Rate Limits | IP-based limits for login, contact, writes, reads | See [API.md §1.7](./docs/API.md#17-rate-limits) |
+Response envelope, status and error codes, pagination, cache headers and rate limits are owned by [API.md](./API.md) §1. They are not repeated here.
 
 ## 10. Security Requirements & Threat Model
 
 The platform enforces defense-in-depth across authentication, input validation, CSRF protection, and data access.
 
-> **Authoritative Specification:** For cryptographic algorithms, token rotation sequences, cookie attributes, account lockout mechanics, and CSP policies, refer to [authentication_and_security.md](./docs/authentication_and_security.md).
+> **Authoritative Specification:** For cryptographic algorithms, token rotation sequences, cookie attributes, account lockout mechanics, and CSP policies, refer to [authentication_and_security.md](./authentication_and_security.md).
 
 ### 10.1 High-Level Security Acceptance Criteria
 
-- [ ] Argon2id password hashing for admin credentials with zero hardcoded secrets.
-- [ ] 15-minute access token, rotating refresh token, and an edge-verified admin gate cookie.
-- [ ] **Layered admin authorization (no single point of failure).** Edge middleware is only a first, cheap gate. Every admin Server Component, Server Action and route handler **re-verifies the session itself** through one shared data-access function, and the Express API independently enforces auth on every mutation. Rationale: framework middleware has had bypass vulnerabilities (e.g., the 2025 Next.js middleware authorization bypass), so middleware alone must never be the only barrier. Keep Next.js on a patched version.
-- [ ] Double-submit CSRF token plus `Origin`/`Referer` check on all state-mutating requests.
-- [ ] Lockout counters and login-attempt state **persisted in the database**, not in process memory (Render sleeps/restarts would otherwise reset them). IP-based rate limiting may stay in-memory on a single instance but resets on restart; document this.
-- [ ] Express `trust proxy` configured for Render's proxy so rate limits and audit-log IPs use the real client IP (otherwise every request appears to come from the proxy and limits either never fire or lock out everyone).
-- [ ] Strict CORS allowlist, Helmet security headers, and cookie attributes per §6.4.
-- [ ] Server-side input validation via Zod and allowlist-based HTML sanitization for rich text.
-- [ ] Unauthenticated requests to `/admin/*` blocked server-side (middleware + per-route verification) and `/admin` marked `noindex`.
-- [ ] Revalidation endpoint callable only server-to-server with a secret that is never exposed to the browser (§6.2).
-- [ ] Automated dependency security audit and secret scanning in CI/CD.
+Security principles and controls are owned by [authentication_and_security.md](./authentication_and_security.md) (§4–§17), and their acceptance tests by the verification matrix in §22. This document does not repeat them.
 
 ### 10.2 Optional TOTP 2FA
 
-*(This section was referenced by §16 and §19 in v1.0 but did not exist.)*
-
-- **Schema-ready in v1:** `AdminUser` carries nullable `totpSecretEnc` (encrypted at rest), `totpEnabledAt`, and a hashed `recoveryCodes` list.
-- **UI:** 🔲 **Decision Needed:** ship the enrollment/verify UI in v1, or defer to v1.1. **Proposed:** ship in v1 — for a single-user admin that controls the whole public site, a second factor is the highest-value hardening item, and the cost is small. Recovery codes are mandatory if enabled, so the owner cannot lock themselves out.
+TOTP design, schema additions and the v1.1 scope are owned by [authentication_and_security.md](./authentication_and_security.md) §21 (decision AD-8 in [Decisions.md](./Decisions.md)).
 
 ## 11. Non-Functional Requirements
 
@@ -412,23 +393,9 @@ The platform enforces defense-in-depth across authentication, input validation, 
 | Media | Free object-storage tier | Upgrade storage/bandwidth tier or migrate to S3+CloudFront |
 | Analytics | Vercel Analytics free tier | Paid tier or self-hosted Plausible for higher event volume |
 
-## 12. Edge Cases & Failure Scenarios (to be handled explicitly in code, Phase 1 deliverable expands this)
+## 12. Edge Cases & Failure Scenarios
 
-| Scenario | Required Behavior |
-|---|---|
-| Render API cold start while admin logs in | Pre-warm `/health` on login page load; show “Waking up the server, this may take up to 60s” state with retry/backoff, not a generic error |
-| Render API asleep when a visitor submits the contact form | Pre-warm: fire `GET /health` when the contact section scrolls into view or the form receives focus. Submit with a long timeout (~60s) and a visible “Sending…” state. **Message must not be lost:** primary path posts to the API; if it fails or times out, fall back to a Next.js route handler that sends the notification email directly via Resend (no DB dependency) and shows a success state, and a `mailto:` link is always shown as a last resort. No client-side queue (disproportionate complexity) |
-| Render API fully down during visitor browsing | Public pages render from last ISR snapshot; images/resume served from object storage independent of the API |
-| Build or revalidation reaches API while it is down | Fetch wrapper throws; build fails or ISR keeps last good page (§6.2). Never cache empty data |
-| Storage vendor pauses/idles (free tier) | Prevented by vendor choice or scheduled keep-alive (§6.6); monitored by the reliability check in §11 |
-| Access token expired mid-admin-session | Silent refresh via refresh-token cookie; if refresh also invalid, redirect to `/admin/login` with session-expired message |
-| Image upload exceeds size limit or wrong type | Server rejects with `VALIDATION_ERROR` before hitting storage; validate magic bytes, not just the extension/MIME header; client shows inline field error |
-| Two browser tabs editing the same project | Optimistic concurrency via `updatedAt`/version check (`If-Match` style): second save detects stale version, prompts “this was edited elsewhere, reload?” rather than silently overwriting |
-| ISR revalidation call fails | Admin UI shows failure with manual “retry revalidation” button; content is still saved in DB regardless (publish ≠ revalidate — decoupled) |
-| Contact form spam | Honeypot field + rate limit by IP + optional reCAPTCHA v3 (🔲 **Decision Needed:** include reCAPTCHA? **Proposed:** skip for v1; honeypot + rate limit is usually sufficient at this traffic scale) |
-| Draft content accidentally exposed | Public API/queries always filter `status = PUBLISHED` and `deletedAt IS NULL` at the query-builder level (e.g., a Prisma client extension), not per-route, to prevent a missed filter leaking drafts; previews use Draft Mode only |
-| Date display mismatch between server render and visitor timezone | Experience/education use month-precision dates formatted identically everywhere. Blog dates are stored in UTC but **rendered in a fixed locale/timezone at build time** (e.g., `en-IN`, `Asia/Kolkata` or UTC). Do not format instants with the visitor's locale during SSR/ISR, which causes hydration mismatches and wrong cached dates |
-| Overlapping experience entries | Timeline sorts by start date descending and renders concurrent roles without assuming sequence |
+Failure behavior for each edge case (cold API, storage idle, token expiry, concurrent edits, revalidation failure, contact form fallback, draft leaks, timezone handling, overlapping roles) is owned by [Architecture.md](./Architecture.md) §12, with the test cases in [testing_QA_debugging.md](./testing_QA_debugging.md) §8.
 
 ## 13. Analytics & Observability
 
@@ -439,14 +406,7 @@ The platform enforces defense-in-depth across authentication, input validation, 
 
 ## 14. Testing Strategy
 
-| Layer | Tool | Scope |
-|---|---|---|
-| Unit | Vitest | Zod validators, reorder algorithm, slug generation, auth token utils, fetch-wrapper “throws on failure” contract |
-| Integration | Supertest + test DB (Neon branch or local Postgres via Docker) | All admin CRUD routes, auth flow, lockout persistence, rate limiting, draft-leak filters |
-| E2E | Playwright | Owner login → create project → verify it appears on public site after revalidation; contact form (including cold/failed API path); 404 page; theme toggle persistence |
-| Accessibility | axe-core via Playwright | Automated a11y checks on key public pages |
-| Security | Playwright/curl | Direct requests to `/admin/*` and admin server actions without a session are rejected even if middleware is bypassed (spoofed internal headers) |
-| CI Gate | GitHub Actions | lint → type-check → unit → integration → build, on every PR; E2E on main merge |
+Test layers, tools, required CI checks and security verification are owned by [testing_QA_debugging.md](./testing_QA_debugging.md) and [authentication_and_security.md](./authentication_and_security.md) §22.
 
 ## 15. CI/CD & Deployment Topology
 
@@ -464,7 +424,7 @@ The platform enforces defense-in-depth across authentication, input validation, 
 
 | Phase | Deliverable | Gate Before Proceeding |
 |---|---|---|
-| 0 (this doc) | `PRD.md` | Your sign-off on 🔲 Decision Needed items (§6.3–6.6, §10.2 TOTP, §12 reCAPTCHA, §13 Sentry) |
+| 0 (this doc) | `PRD.md` | Your sign-off on the open decisions in [Decisions.md](./Decisions.md) |
 | 1 | Architecture doc: diagrams, assumptions, trade-offs, failure scenarios (expands §6, §12) | Your review |
 | 2 | Prisma schema + seed script (produces `docs/Database.md`) | Your review of schema before migrations are “locked in” |
 | 3 | Backend API: structure, auth, middleware, routes, validation, tests (produces `docs/API.md`, `docs/authentication_and_security.md`) | Domain/cookie decision must be finalized first |
@@ -501,47 +461,6 @@ The platform enforces defense-in-depth across authentication, input validation, 
 | A10 | Free tiers (Vercel Hobby, Render Free, Neon Free, free object storage, Resend Free) are acceptable for launch; no budget for paid tiers yet. Vercel Hobby is for non-commercial use, which fits a personal portfolio | If a paid tier is wanted (e.g., Render Starter to avoid sleep entirely), architecture still works unchanged |
 | A11 | Quotas and limits of free tiers (Render sleep timing, Neon suspend, storage egress, Resend limits, Vercel rewrite timeouts) change over time and must be re-verified at Phase 6 | Wrong limit could break a reliability assumption |
 
-## 19. Open Questions — Please Answer Before Phase 1 Architecture Doc
+## 19. Open Questions
 
-1. **Domain (§6.4):** Do you own a domain, or should we design for Approach C (proxy) as the fallback? If you own/plan to buy one, what's the name? (Also unlocks Resend replies.)
-2. **Backend framework (§6.5):** Confirm Express + Prisma (recommended), or choose NestJS/FastAPI.
-3. **GitHub/LinkedIn URLs (A2):** Exact handles for seed data.
-4. **TOTP 2FA (§10.2):** Ship in v1 (proposed) or schema-ready but UI deferred to v1.1?
-5. **Sentry (§13):** Include from day one, or defer?
-6. **reCAPTCHA on contact form (§12):** Include, or rely on honeypot + rate limit only?
-7. **Phone number visibility (A8):** Keep private, or display publicly?
-8. **Blog & Testimonials (A5/A6):** Confirm these should be built but initially hidden/off via Site Settings, rather than omitted entirely?
-9. **Storage vendor (§6.6):** Cloudflare R2 (proposed), Cloudinary, or Supabase Storage + mandatory keep-alive?
-10. **Monorepo tooling (§6.3):** Confirm pnpm + Turborepo?
-11. **Persistent Systems entry (§4.3):** Confirm exact role title and whether the end date is final.
-
-## Appendix A — Review Change Log (v1.0.0 → v1.1.0)
-
-| ID | Severity | Section | Problem in v1.0 | Fix in v1.1 |
-|---|---|---|---|---|
-| R-01 | Critical | §1, §10.1 | Admin protection relied on edge middleware alone; middleware bypass bugs have existed | Layered checks: middleware + per-route verification + API enforcement; security test added (§14) |
-| R-02 | Critical | §6.2 | Revalidation called “by the admin UI” with a shared secret (secret would reach the browser); route name `/api/v1/revalidate` collided with the Express namespace | Server-side-only triggers; route moved to `/api/internal/revalidate` |
-| R-03 | Critical | §6.2 | No rule for build/ISR when the API is asleep; a fallback/empty return would cache empty pages or fail the first deploy | Fetch contract: wake-up, retry, throw on failure, fail the build instead of shipping empty content |
-| R-04 | Critical | §6.6, G5 | Supabase free projects pause after inactivity, breaking all public images and the resume while pages still render | Storage re-evaluated; R2 proposed; keep-alive mandatory if Supabase is kept; new acceptance test |
-| R-05 | Critical | §15 | `prisma migrate deploy` in a pooled (PgBouncer) context; “before start” step not available on Render free | Separate `directUrl` for migrations; run in build command |
-| R-06 | Major | §12 | Contact form would block a visitor for up to ~50s on a cold API, contradicting the core principle; “we'll get back to you” wording for a solo owner | Pre-warm, long timeout, Resend fallback route, `mailto` last resort |
-| R-07 | Critical | §6.4 | Approach B text contradicted itself (said Safari blocks cookies entirely, then called it “more frequent re-logins”); no cookie-free alternative offered; `__Host-` prefix incompatible with `Domain` | Corrected risk statement; added Approach C (same-origin proxy); cookie prefix guidance |
-| R-08 | Major | §5.2, §7 | Contact “Reply” cannot email arbitrary recipients without a verified Resend domain | Documented dependency; tied to domain decision |
-| R-09 | Major | §10.1, §11.1 | In-memory lockout/rate limits reset on Render sleep/restart; no `trust proxy` (all clients share the proxy IP) | Persist lockout in DB; configure `trust proxy` |
-| R-10 | Major | §10.2, §16, §19 | §10.2 (TOTP) referenced but missing | Section added |
-| R-11 | Minor | §2.2, A-log | Wrong cross-references (`§13` for concurrency, `A9` for i18n) | Corrected to §12 and A4 |
-| R-12 | Major | §8 | “19 entities” count wrong; `BlogPost`↔`Tag` join table missing; resume “history” had no data model | 20 tables incl. `BlogPostTag`; resume tracked via `Media.kind` + `Profile.currentResumeId` |
-| R-13 | Major | §5.1, §7, §8 | Blog format contradictory (Markdown vs MDX vs Tiptap JSON); MDX executes code | Tiptap JSON source + sanitized HTML; MDX rejected |
-| R-14 | Major | A9, §12 | “Display dates in visitor's local time” conflicts with static/ISR rendering | Fixed-timezone rendering; month-precision dates for timeline |
-| R-15 | Minor | §4.3, A1 | A1 claimed 2026 dates are “in the future” (stale); overlapping roles not noted | A1 revised; overlap and title/end-date checks added |
-| R-16 | Major | §6.1, §7 | Next.js 14 is outdated and has different caching semantics from current majors | “Current stable major, pinned and verified” |
-| R-17 | Major | §6.2 | First request to a newly published slug triggers a live render against a cold API; previews lacked a mechanism | Post-revalidate warm request; Draft Mode for previews |
-| R-18 | Minor | G4 | “Zero public attack surface” overclaimed (contact form and view counter are public writes) | Goal reworded accurately |
-| R-19 | Minor | §8–§10 | `file:///docs/...` links are broken outside one machine; referenced docs don't exist yet at Phase 0 | Relative links; phase plan states which phase produces each doc |
-| R-20 | Minor | G3, §5.1 | Animated typewriter hero risks LCP and Lighthouse ≥ 95 | Full text server-rendered; lazy motion features; not the LCP element |
-| R-21 | Minor | §6.5 | NestJS (owner's production stack) missing from the comparison; Prisma-py is not a good FastAPI default | NestJS column added; SQLAlchemy only |
-| R-22 | Major | §15 | Backups were manual only; Neon free restore window is short, weakening G6 | Scheduled backup job added |
-| R-23 | Minor | §7 | Neon free compute auto-suspends, adding latency not mentioned | Noted; confined to admin paths |
-| R-24 | Minor | §13 | View counter could be inflated by bots/refreshes and could wake the API unnecessarily | Dedupe, bot filter, throttle |
-| R-25 | Minor | §7 | DB row text was muddled (“would conflict… also fine”) | Rewritten around the real trade-off |
-| R-26 | Minor | §8 | Contact data had no retention rule | 12-month default retention |
+All open decisions (domain, framework, GitHub/LinkedIn handles, TOTP, Sentry, reCAPTCHA, phone visibility, blog/testimonials, storage vendor, monorepo tooling, Persistent Systems dates) are tracked in [Decisions.md](./Decisions.md). Record answers there.

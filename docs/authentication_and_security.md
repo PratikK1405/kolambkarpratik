@@ -8,19 +8,7 @@ It does not restate the endpoint table (API.md) or the schema (Database.md). Whe
 
 ## 2. Change Requests Requiring Your Confirmation
 
-These decisions change architecture, schema, or the API contract. Per the project rule, I am not treating them as settled.
-
-| ID | Change | Why It Is Needed | Recommended | Impact If Accepted |
-|---|---|---|---|---|
-| **AD-1** | Add a second cookie, `admin_gate`, scoped to path `/admin`. It holds a short-lived signed token that Next.js middleware can verify at the edge. | The refresh cookie is path-scoped to `/api/v1/auth`, so the browser never sends it on `/admin` page requests. Architecture §4 assumed the middleware could read it. As written, middleware cannot see any session. **This is a blocking bug.** | **Yes (required)** | New env var `ADMIN_GATE_SECRET` in both apps. Architecture §7 and §14 update. |
-| **AD-2** | Remove the readable `csrfToken` cookie. The CSRF token is returned in the login and refresh response body, kept in memory, and cryptographically bound to the access token (§11). | A readable cookie can be planted by any sibling subdomain (cookie tossing), so it is not a trustworthy CSRF secret. Architecture §13 and §18.3 also disagreed with each other on the CSRF mechanism. | **Yes** | API.md §3 login and refresh bodies gain `csrfToken`. The api-client in Architecture §19.3 reads memory, not `document.cookie`. |
-| **AD-3** | Refresh tokens are opaque 256-bit random strings, stored as SHA-256 hashes. They are not JWTs. | Opaque tokens are revoked by a single indexed lookup. A JWT would need extra state anyway. This removes the need for `JWT_REFRESH_SECRET`. | **Yes** | Remove `JWT_REFRESH_SECRET` from Architecture §14.2. |
-| **AD-4** | Per-account lockout with exponential backoff (§12), in addition to the per-IP limiter. | Stops distributed guessing against the one account that matters. | **Yes.** Accept the owner-lockout DoS trade-off, with a CLI recovery path (§7.4). | `AdminUser` gains `failedLoginAttempts` and `lockedUntil` (Database.md migration, §24). |
-| **AD-5** | Add `POST /auth/change-password` and `POST /auth/logout-all`. | Without them the owner cannot rotate their password or revoke all sessions from the UI. | **Yes** | Two new rows in API.md §3. |
-| **AD-6** | API docs (`/api/v1/docs`) are disabled in production by default. They are enabled only when `ENABLE_API_DOCS=true`. | Architecture §18.6 said "admin-only in production", but a browser loading Swagger UI cannot send a Bearer header, so that gate cannot work. | **Yes** | Dev and staging only. OpenAPI JSON is still generated at build time. |
-| **AD-7** | Public site CSP allows `'unsafe-inline'` for scripts. The admin dashboard gets a strict nonce-based CSP. | Nonce-based CSP forces every response to be dynamic, which breaks ISR, the core performance requirement (Architecture P1). Public pages render only sanitized content. | **Accept** | Documented in §14.3. |
-| **AD-8** | Two-factor authentication (TOTP) stays deferred to v1.1, as the PRD proposed. Its schema fields are added now, and the design is fixed in §21. | Keeps the v1 auth surface smaller and testable first. | **Keep deferred** | Schema fields `totpSecret`, `totpEnabled` already exist. Four more columns are needed in v1.1 (§21.4). |
-| **AD-9** | Security notification emails (via Resend) on account lockout and on password change. | The owner needs to know when someone is guessing their password. | **Yes** | One extra Resend call on those two events. Non-blocking. |
+AD-1 to AD-9 are tracked in [Decisions.md](./Decisions.md#security-change-requests-ad-1-to-ad-9). The rest of this document is written with the recommended answers applied.
 
 **Standing dependency:** Approach A (custom domain, shared apex, `Domain=.<apex>` cookies) from Architecture §6 is assumed. If no domain is purchased, the cookie strategy in §10 changes. I will not build both paths.
 
@@ -98,7 +86,7 @@ These decisions change architecture, schema, or the API contract. Per the projec
 | **T**ampering | Malicious file upload (polyglot, spoofed MIME, decompression bomb) | Byte sniffing, re-encoding, pixel and size caps (§16) | Low |
 | **T**ampering | CSRF on admin mutations | Bearer-only admin auth, bound CSRF header, origin checks (§11) | Very low |
 | **R**epudiation | Owner or attacker denies or hides a change | Append-only `AuditLog` with actor, IP, path, timestamp; `ContentRevision` for content | Very low |
-| **I**nformation disclosure | Stack traces or SQL errors leaked | Central error handler, generic 500 body (Architecture §18.3) | Very low |
+| **I**nformation disclosure | Stack traces or SQL errors leaked | Central error handler, generic 500 body (§17.1) | Very low |
 | **I**nformation disclosure | Secrets or tokens in logs | pino redaction list (§19.1) | Low |
 | **I**nformation disclosure | Visitor PII retained indefinitely | IP retention job, 365-day message purge option (§19.3) | Low |
 | **I**nformation disclosure | Draft content leaked publicly | Query-level `status = PUBLISHED` filter (Database.md §11.1) | Very low |
@@ -673,14 +661,11 @@ export function rejectUnknownOrigin(req: Request, _res: Response, next: NextFunc
 
 ### 12.1 Layers
 
-| Layer | Key | Limit | Window | Response | Store |
-|---|---|---|---|---|---|
-| Per-IP login | IP | 5 attempts | 15 min | `429 RATE_LIMITED`, `Retry-After` | In-memory (`express-rate-limit`) |
-| Per-account lockout | `AdminUser` row | 5 consecutive failures → lock, with doubling durations | Variable (below) | Generic `401` (silent) | Postgres |
-| Per-IP refresh | IP | 30 requests | 1 min | `429 RATE_LIMITED` | In-memory |
-| Per-IP contact | IP | 5 messages | 1 hour | `429 RATE_LIMITED` | In-memory |
-| Per-IP admin writes | IP | 30 requests | 1 min | `429 RATE_LIMITED` | In-memory |
-| Per-IP public reads | IP | 100 requests | 1 min | `429 RATE_LIMITED` | In-memory |
+Per-IP limits (login, refresh, contact, admin writes, public reads) are owned by [API.md](./API.md) §1.7. This section owns the per-account lockout that sits on top:
+
+| Layer | Key | Limit | Response | Store |
+|---|---|---|---|---|
+| Per-account lockout | `AdminUser` row | 5 consecutive failures → lock, with doubling durations (§12.2) | Generic `401` (silent) | Postgres |
 
 In-memory stores are acceptable while there is one Render instance (Architecture P5). Redis is the documented upgrade at higher scale (Architecture §16).
 
@@ -952,7 +937,7 @@ export function clearSession() {
 Every request body schema in `packages/shared` uses `.strict()`. Unknown keys are rejected, not ignored. This closes mass assignment: a client cannot set `viewCount`, `deletedAt`, `order`, `createdAt`, or `updatedAt` through a create or update call, because those fields are not in the schema.
 
 ```ts
-// packages/shared/src/schemas/project.schema.ts (corrected from Architecture §18.4)
+// packages/shared/src/schemas/project.schema.ts
 import { z } from "zod";
 import { cuidSchema, slugSchema, statusEnum } from "./common.schema";
 import { safeHttpUrl, optionalSafeHttpUrl } from "./url.schema";
@@ -1245,7 +1230,7 @@ export const upload = multer({
 
 ### 17.1 API (Express + Helmet)
 
-The API only returns JSON, so its CSP is the strictest possible. The `imgSrc` and `styleSrc` directives in Architecture §18.2 are removed because the API serves no HTML or media.
+The API only returns JSON, so its CSP is the strictest possible: `default-src 'none'` (§17.1).
 
 ```ts
 // apps/api/src/server.ts (security section)
@@ -1348,17 +1333,7 @@ if (env.ENABLE_API_DOCS) {
 
 ### 18.1 Inventory
 
-| Secret | Used By | Min Strength | Storage | Rotation Effect |
-|---|---|---|---|---|
-| `JWT_ACCESS_SECRET` | API | 32 bytes random | Render env | All access tokens invalid. Clients silently refresh. Low impact. |
-| `ADMIN_GATE_SECRET` | API, Web | 32 bytes random | Render env **and** Vercel env (same value) | Gate cookies invalid. User is sent to login once, then the new gate is issued. Low impact. |
-| `REVALIDATE_SECRET` | API, Web | 32 bytes random | Render env **and** Vercel env (same value) | Publish-triggered revalidation fails until both sides match. Redeploy both. |
-| `DATABASE_URL`, `DIRECT_URL` | API | Provider-generated | Render env | Rotate in Neon, update Render, redeploy |
-| `SUPABASE_SERVICE_ROLE_KEY` | API | Provider-generated | Render env | Rotate in Supabase, update Render |
-| `RESEND_API_KEY` | API | Provider-generated | Render env | Rotate in Resend, update Render |
-| `ADMIN_PASSWORD` | Seed script only | 12+ characters | Shell session only, never saved | Not used after first seed. Change via §7.4 or §8.5. |
-| `TOTP_ENCRYPTION_KEY` (v1.1) | API | 32 bytes random | Render env | Re-encrypts all TOTP secrets. Requires a migration script. |
-| `SENTRY_DSN` (deferred) | Both | Not secret, but scoped | Env | Revoke in Sentry if abused |
+The single environment variable list is [Architecture.md](./Architecture.md) §14. Values are stored only in the Render and Vercel environment variable UIs. Rotation procedures are below (§18.3).
 
 ### 18.2 Generation
 
@@ -1710,51 +1685,24 @@ describe("refresh token replay detection", () => {
 
 ### 24.1 Errata in Earlier Documents
 
-| ID | Document and Location | Issue | Correction |
-|---|---|---|---|
-| E-1 | Architecture §13 Layer 6 vs §18.3 | CSRF described two different ways | Replaced by bound CSRF (§11.2, AD-2) |
-| E-2 | Architecture §18.3 `requireAuth` | `jwt.verify` had no `algorithms`, `issuer`, or `audience`, which allows algorithm-confusion and cross-token reuse | Corrected in §9.5 |
-| E-3 | Architecture §6 and §18.2 CORS | `cb(new Error(...))` turns a CORS denial into a `500` and leaks a stack in logs | `cb(null, false)` (§11.4) |
-| E-4 | Architecture §18.2 helmet | API CSP included `imgSrc` and `styleSrc` for an API that returns only JSON | `default-src 'none'` (§17.1) |
-| E-5 | Architecture §4, §7, §14 | Next.js middleware assumed it could read the refresh cookie, which is path-scoped away from `/admin` | `admin_gate` cookie added (§10.3, AD-1) |
-| E-6 | Architecture §14.2 | `JWT_REFRESH_SECRET` listed, but refresh tokens are opaque | Removed (AD-3) |
-| E-7 | Architecture §20.3 | `/api/revalidate` compared secrets with `!==` | `timingSafeEqual` required (SEC-32) |
-| E-8 | Architecture §19.3 api-client | Read the CSRF value from `document.cookie` | Read from memory (AD-2, §14.4) |
-| E-9 | API.md §1.4, §3 | Login and refresh set a readable `csrfToken` cookie | Token returned in the response body (AD-2) |
-| E-10 | API.md §4, §6.1 | `z.string().url()` accepts `javascript:` URLs | `safeHttpUrl` (§15.2) |
-| E-11 | API.md §6.1 and Architecture §18.4 | Update schemas were not `.strict()`, allowing mass assignment | `.strict()` added (§15.1) |
-| E-12 | Architecture §18.6, API.md §9 | Docs described as admin-only in production, which cannot work for a browser | Disabled in production by default (AD-6) |
-| E-13 | Architecture §18.2 | `express.urlencoded({ extended: true })` used | `extended: false` (§17.1) |
-| E-14 | Architecture §18.2 | No `trust proxy` setting, so rate limits would key on the proxy | `trust proxy = 1` (§17.1, A-S4) |
-| E-15 | Architecture §12 | Refresh failures during a multi-tab race would clear the shared cookie jar | 409 for races, cookies cleared only on 401 (§8.3) |
+Errata E-1 to E-15 are recorded in [CHANGELOG.md](./CHANGELOG.md#security-errata-e-1-to-e-15). The affected sections in Architecture.md and API.md have been removed or corrected.
 
-### 24.2 Schema Changes (Database.md Addendum)
+### 24.2 Schema Changes
 
-| Model | Field | Type | Phase | Reason |
-|---|---|---|---|---|
-| `AdminUser` | `failedLoginAttempts` | `Int @default(0)` | v1 (AD-4) | Lockout counter |
-| `AdminUser` | `lockedUntil` | `DateTime?` | v1 (AD-4) | Lockout expiry |
-| `AdminUser` | `recoveryCodeHashes` | `String[] @default([])` | v1.1 | TOTP recovery codes |
-| `AdminUser` | `totpLastUsedStep` | `Int?` | v1.1 | TOTP replay protection |
+`AdminUser.failedLoginAttempts` and `AdminUser.lockedUntil` (v1, AD-4) are now in [Database.md](./Database.md) §5 and §6.1.
 
-No changes to `RefreshToken`. Its existing `family`, `expiresAt`, `revokedAt`, and `tokenHash` fields support §8.3 exactly.
+Remaining v1.1 fields (not yet in the schema):
 
-### 24.3 API Changes (API.md Addendum)
+| Model | Field | Type | Reason |
+| --- | --- | --- | --- |
+| `AdminUser` | `recoveryCodeHashes` | `String[] @default([])` | TOTP recovery codes |
+| `AdminUser` | `totpLastUsedStep` | `Int?` | TOTP replay protection |
 
-| Area | Change |
-|---|---|
-| `POST /auth/login` | Response adds `csrfToken`. Remove the `csrfToken` cookie. |
-| `POST /auth/refresh` | Response adds `csrfToken`. Requires `X-Requested-With`. Returns `409 CONFLICT` for races. Clears cookies on `401`. |
-| `POST /auth/logout` | Requires `X-Requested-With` and allowlisted `Origin`. |
-| `POST /auth/change-password` | **New** (AD-5). Bearer and CSRF required. |
-| `POST /auth/logout-all` | **New** (AD-5). Bearer and CSRF required. |
-| `POST /admin/security/totp/*` | **New** (v1.1, §21). |
-| `POST /auth/login` (v1.1) | May return `401 MFA_REQUIRED`. |
-| Error codes | No new codes required in v1. `MFA_REQUIRED` added in v1.1. |
-| `/api/v1/docs` | Disabled in production by default (AD-6). |
-| Rate limits | Adds 30/min per IP on `/auth/refresh` (§12.1). |
+### 24.3 API Changes
 
----
+Applied in [API.md](./API.md): `csrfToken` returned in login and refresh bodies with no readable CSRF cookie; `admin_gate` cookie; refresh rate limit, `X-Requested-With`/`Origin` check and `409 CONFLICT` race handling; `POST /auth/change-password` and `POST /auth/logout-all`; `INVALID_CREDENTIALS`; 12-character password minimum; `/api/v1/docs` disabled in production by default; internal route is `/api/internal/revalidate`.
+
+v1.1 additions (not yet in API.md): `POST /admin/security/totp/*`, and `401 MFA_REQUIRED` from login.
 
 ## 25. Summary & Next Step
 
@@ -1777,8 +1725,8 @@ No changes to `RefreshToken`. Its existing `family`, `expiresAt`, `revokedAt`, a
 
 **How to verify this phase:**
 1. Confirm or override AD-1 through AD-9 in §2. AD-1 and AD-2 are required for the admin to work.
-2. Walk through the sequence diagrams in §8.1 and §8.3 against the errata in §24.1.
-3. Check that every schema change in §24.2 is acceptable before the Database.md migration is written.
+2. Walk through the sequence diagrams in §8.1 and §8.3 against the errata in [CHANGELOG.md](./CHANGELOG.md).
+3. Confirm the v1.1 schema additions in §24.2 before that migration is written.
 4. Once Phase 3 code exists, run the verification matrix (§22.1). The SEC-05 example test shows the expected format.
 
 **Next step:** Reply with your decisions on §2. Phase 3 will then implement the auth module (`apps/api/src/modules/auth/`, `lib/tokens.ts`, `lib/cookies.ts`, `middleware/`), the gate middleware in `apps/web/middleware.ts`, and the integration tests in §22, alongside the content routes from API.md.

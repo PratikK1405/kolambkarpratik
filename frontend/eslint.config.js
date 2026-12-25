@@ -18,5 +18,9 @@ export default defineConfig([
     languageOptions: {
       globals: globals.browser,
     },
+    rules: {
+      // Components in this project intentionally export small helpers (format/stat builders) too.
+      'react-refresh/only-export-components': 'off',
+    },
   },
 ])
