@@ -4,7 +4,7 @@ This document is the complete, field-by-field specification of the database laye
 ## 2. Database Design Principles (recap + concrete rules)
 | # | Principle | Concrete Rule Applied Below |
 | --- | --- | --- |
-| 1 | Every table traceable to a PRD requirement | No speculative tables; 19 models total, matching PRD §8 exactly plus one join table discovered during design (BlogPostTag) |
+| 1 | Every table traceable to a PRD requirement | No speculative tables; 21 models total: the 19 core entities in PRD §8 plus 2 join tables (ProjectTag, BlogPostTag) |
 | 2 | Consistent primary keys | id String @id @default(cuid()) on every table, no exceptions |
 | 3 | Full audit trail on every row | createdAt DateTime @default(now()), updatedAt DateTime @updatedAt on every table |
 | 4 | Sortable lists use fractional ordering | order Float column (Architecture.md §8.3/§18.5 algorithm), not sequential integers |
@@ -141,6 +141,10 @@ model AdminUser {
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String // Argon2id hash — never store plaintext, never log this field
+
+  // Persisted lockout state (AD-4) — must survive Render restarts
+  failedLoginAttempts Int       @default(0)
+  lockedUntil         DateTime?
 
   // Reserved for v1.1 TOTP 2FA (PRD §10.2) — nullable so it's a no-op until enabled
   totpSecret  String?
@@ -599,6 +603,8 @@ model AuditLog {
 | id | String (cuid) | PK |  |
 | email | String | Unique, indexed | Login identifier |
 | passwordHash | String | — | Argon2id, never logged or returned by any endpoint |
+| failedLoginAttempts | Int | default 0 | Consecutive failed logins (AD-4); reset on success |
+| lockedUntil | DateTime? | — | Login is blocked until this time (AD-4) |
 | totpSecret | String? | — | Encrypted at rest (🔲 v1.1, app-level encryption before storage, not DB-level) |
 | totpEnabled | Boolean | default false |  |
 | createdAt/updatedAt | DateTime | — |  |
@@ -789,7 +795,7 @@ Migration safety rule: destructive migrations (dropping a column/table) are neve
 | Rule | Reason |
 | --- | --- |
 | Idempotent (upsert, not create) | Running the seed twice must not create duplicates or error — important since Render may be configured to re-run it, and local dev resets happen often |
-| Admin credentials from env vars only | ADMIN_EMAIL / ADMIN_PASSWORD — never hardcoded, satisfying PRD §10.2 "no default credentials in code" |
+| Admin credentials from env vars only | ADMIN_EMAIL / ADMIN_PASSWORD — never hardcoded (authentication_and_security.md §7.4) |
 | Password hashed before insert | Uses the same Argon2id utility the login flow uses — never a shortcut/plain insert |
 | Seeds real resume content | Per PRD §4, uses Pratik's actual profile/projects/skills/experience/education/certifications as the initial content, not Lorem Ipsum — so the first admin login already shows a complete, realistic site |
 | One sample blog post + one sample testimonial, both in DRAFT/hidden state | Demonstrates the feature exists without publishing placeholder content publicly (ties to Design.md A5/A6 — Blog built-but-togglable, Testimonials off by default) |

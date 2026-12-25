@@ -1,22 +1,14 @@
 import { Router } from 'express';
-import { authController } from '../controller/auth.controller';
-import { requireAuth } from '../middleware/auth.middleware';
+import { authController } from '../controllers/auth.controller';
+import { requireAuth, requireCsrf } from '../middleware/auth';
+import { requireCookieOrigin } from '../middleware/guards';
+import { loginLimiter, refreshLimiter } from '../middleware/rateLimit';
 
 export const authRoutes = Router();
 
-// Password fallback
-authRoutes.post('/login', authController.login);
-
-// Email OTP flow
-authRoutes.post('/otp/send', authController.sendOtp);
-authRoutes.post('/otp/verify', authController.verifyOtp);
-
-// Google OAuth 2.0 flow
-authRoutes.get('/google/url', authController.getGoogleAuthUrl);
-authRoutes.get('/google/callback', authController.googleCallback);
-authRoutes.post('/google', authController.googleLogin);
-
-// Session & profile
-authRoutes.post('/refresh', authController.refresh);
-authRoutes.post('/logout', authController.logout);
+authRoutes.post('/login', loginLimiter, authController.login);
+authRoutes.post('/refresh', refreshLimiter, requireCookieOrigin, authController.refresh);
+authRoutes.post('/logout', requireCookieOrigin, authController.logout);
+authRoutes.post('/logout-all', requireAuth, requireCsrf, authController.logoutAll);
 authRoutes.get('/me', requireAuth, authController.me);
+authRoutes.post('/change-password', requireAuth, requireCsrf, authController.changePassword);

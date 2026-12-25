@@ -1,121 +1,196 @@
-import { useEffect, useState } from 'react';
-import { Outlet, useNavigate, Link, useLocation } from 'react-router-dom';
-import { Shield, LayoutDashboard, FolderGit2, Inbox, LogOut } from 'lucide-react';
-import { fetchApi } from '../../lib/api';
+import { useState } from 'react';
+import { NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { ExternalLink, LogOut, Menu, X } from 'lucide-react';
+import { useAuth } from '../../hooks/useAuth';
+import { Button } from '../../components/ui/Button';
+import { ErrorState, Spinner } from '../../components/ui/Feedback';
+import { cn } from '../../lib/utils';
+
+const NAV_GROUPS: { heading: string; items: { to: string; label: string; end?: boolean }[] }[] = [
+  {
+    heading: 'Content',
+    items: [
+      { to: '/admin', label: 'Overview', end: true },
+      { to: '/admin/projects', label: 'Projects' },
+      { to: '/admin/blog', label: 'Blog posts' },
+      { to: '/admin/experience', label: 'Experience' },
+      { to: '/admin/education', label: 'Education' },
+      { to: '/admin/certifications', label: 'Certifications' },
+      { to: '/admin/skills', label: 'Skills' },
+      { to: '/admin/testimonials', label: 'Testimonials' },
+    ],
+  },
+  {
+    heading: 'Site',
+    items: [
+      { to: '/admin/profile', label: 'Profile & account' },
+      { to: '/admin/social-links', label: 'Social links' },
+      { to: '/admin/settings', label: 'Settings & backup' },
+    ],
+  },
+  {
+    heading: 'Inbox & system',
+    items: [
+      { to: '/admin/messages', label: 'Contact inbox' },
+      { to: '/admin/audit', label: 'Audit log' },
+    ],
+  },
+];
+
+function AdminLightScreen({ children }: { children: React.ReactNode }) {
+  return (
+    <div className="theme-light grid min-h-screen place-items-center bg-background px-6 text-foreground">{children}</div>
+  );
+}
 
 export function AdminLayout() {
-  const navigate = useNavigate();
+  const { status, user, bootstrap, logout } = useAuth();
   const location = useLocation();
-  const [checking, setChecking] = useState(true);
+  const navigate = useNavigate();
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  useEffect(() => {
-    // Check if token was provided in URL query (e.g. from Google OAuth redirect)
-    const params = new URLSearchParams(window.location.search);
-    const queryToken = params.get('token');
-    if (queryToken) {
-      localStorage.setItem('adminToken', queryToken);
-      // Clean query parameter from URL without page reload
-      window.history.replaceState({}, document.title, window.location.pathname);
-    }
-
-    const token = queryToken || localStorage.getItem('adminToken');
-    if (!token) {
-      navigate('/admin/login');
-      return;
-    }
-
-    // Verify session
-    fetchApi('/auth/me')
-      .then(() => setChecking(false))
-      .catch(() => {
-        // Try refresh or redirect
-        fetchApi('/auth/refresh', { method: 'POST' })
-          .then((res: any) => {
-            if (res?.accessToken) {
-              localStorage.setItem('adminToken', res.accessToken);
-              setChecking(false);
-            } else {
-              throw new Error('Refresh failed');
-            }
-          })
-          .catch(() => {
-            localStorage.removeItem('adminToken');
-            navigate('/admin/login');
-          });
-      });
-  }, [navigate]);
-
-  const handleLogout = async () => {
-    try {
-      await fetchApi('/auth/logout', { method: 'POST' });
-    } catch {}
-    localStorage.removeItem('adminToken');
-    navigate('/admin/login');
-  };
-
-  if (checking) {
+  if (status === 'idle' || status === 'booting') {
     return (
-      <div className="min-h-screen flex items-center justify-center pt-24 pb-12">
-        <div className="w-8 h-8 rounded-full border-2 border-[#A3FF4D] border-t-transparent animate-spin mb-4" />
-      </div>
+      <AdminLightScreen>
+        <div className="flex flex-col items-center gap-3 text-center">
+          <Spinner label="Restoring session…" />
+          <p className="max-w-xs text-xs text-meta">
+            The first request can take up to a minute if the API server is waking up.
+          </p>
+        </div>
+      </AdminLightScreen>
     );
   }
 
-  const tabs = [
-    { label: 'Overview', href: '/admin', icon: LayoutDashboard },
-    { label: 'Projects', href: '/admin/projects', icon: FolderGit2 },
-    { label: 'Inquiries', href: '/admin/messages', icon: Inbox },
-  ];
+  if (status === 'error') {
+    return (
+      <AdminLightScreen>
+        <div className="w-full max-w-md space-y-4">
+          <ErrorState
+            title="Admin could not start"
+            description="The API server did not respond. Check the connection and try again."
+            onRetry={() => void bootstrap()}
+          />
+          <Button variant="outline" onClick={() => navigate('/admin/login')}>
+            Go to login
+          </Button>
+        </div>
+      </AdminLightScreen>
+    );
+  }
+
+  if (status !== 'authenticated' || !user) {
+    return <Navigate to="/admin/login" replace state={{ from: location.pathname }} />;
+  }
+
+  const handleLogout = async () => {
+    await logout().catch(() => undefined);
+    navigate('/admin/login', { replace: true });
+  };
+
+  const sidebar = (
+    <div className="flex h-full flex-col">
+      <div className="flex items-center justify-between px-5 py-5">
+        <div className="flex items-center gap-2.5">
+          <span className="grid h-8 w-8 place-items-center rounded-[10px] bg-primary text-xs font-semibold text-on-fill">
+            PK
+          </span>
+          <span className="text-sm font-semibold text-heading">Admin</span>
+        </div>
+        <button
+          type="button"
+          className="rounded-lg p-1.5 text-meta hover:bg-sunken lg:hidden"
+          onClick={() => setDrawerOpen(false)}
+          aria-label="Close navigation"
+        >
+          <X className="h-4 w-4" aria-hidden="true" />
+        </button>
+      </div>
+      <nav aria-label="Admin" className="admin-scroll flex-1 overflow-y-auto px-3 pb-4">
+        {NAV_GROUPS.map((group) => (
+          <div key={group.heading} className="mb-5">
+            <p className="px-2 pb-1.5 text-meta-style uppercase text-meta">{group.heading}</p>
+            <ul className="space-y-0.5">
+              {group.items.map((item) => (
+                <li key={item.to}>
+                  <NavLink
+                    to={item.to}
+                    end={item.end}
+                    onClick={() => setDrawerOpen(false)}
+                    className={({ isActive }) =>
+                      cn(
+                        'block rounded-[8px] px-3 py-2 text-sm transition-colors',
+                        isActive
+                          ? 'bg-primary text-on-fill'
+                          : 'text-foreground hover:bg-sunken hover:text-heading',
+                      )
+                    }
+                  >
+                    {item.label}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+      <div className="border-t border-border px-4 py-4">
+        <p className="truncate text-xs text-meta" title={user.email}>
+          {user.email}
+        </p>
+      </div>
+    </div>
+  );
 
   return (
-    <div className="min-h-screen pt-24 pb-20 max-w-6xl mx-auto px-6">
-      {/* Admin Top Navigation */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 p-4 rounded-2xl glass-panel border-[#2A2A2E] mb-8">
-        <div className="flex items-center gap-3">
-          <div className="w-9 h-9 rounded-xl bg-[#A3FF4D]/15 border border-[#A3FF4D]/30 flex items-center justify-center text-[#A3FF4D]">
-            <Shield className="w-4 h-4" />
-          </div>
-          <div>
-            <h2 className="font-['Space_Grotesk'] font-bold text-sm text-[#FAFAFA]">Admin Dashboard</h2>
-            <p className="text-[10px] font-mono text-[#A1A1AA]">kolambkarpratik05@gmail.com</p>
-          </div>
-        </div>
+    <div className="theme-light min-h-screen bg-background text-foreground">
+      <div className="flex min-h-screen">
+        <aside className="hidden w-64 shrink-0 border-r border-border bg-raised lg:block">
+          <div className="sticky top-0 h-screen">{sidebar}</div>
+        </aside>
 
-        <div className="flex items-center gap-2 flex-wrap">
-          <nav className="flex items-center gap-1 bg-[#060607] p-1 rounded-xl border border-[#2A2A2E]">
-            {tabs.map((tab) => {
-              const Icon = tab.icon;
-              const isActive = location.pathname === tab.href;
-              return (
-                <Link
-                  key={tab.href}
-                  to={tab.href}
-                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono transition-colors ${
-                    isActive
-                      ? 'bg-[#A3FF4D] text-[#0A0A0B] font-bold shadow-sm'
-                      : 'text-[#A1A1AA] hover:text-[#FAFAFA] hover:bg-white/5'
-                  }`}
-                >
-                  <Icon className="w-3.5 h-3.5" />
-                  <span>{tab.label}</span>
-                </Link>
-              );
-            })}
-          </nav>
+        {drawerOpen && (
+          <div className="fixed inset-0 z-[90] flex lg:hidden">
+            <div className="w-72 max-w-[85vw] bg-raised shadow-2xl">{sidebar}</div>
+            <button
+              type="button"
+              aria-label="Close navigation overlay"
+              className="flex-1 bg-black/50"
+              onClick={() => setDrawerOpen(false)}
+            />
+          </div>
+        )}
 
-          <button
-            type="button"
-            onClick={handleLogout}
-            className="p-2 rounded-xl border border-[#2A2A2E] hover:border-red-500/50 hover:bg-red-500/10 text-[#A1A1AA] hover:text-red-400 transition-colors text-xs font-mono flex items-center gap-1"
-            title="Log out"
-          >
-            <LogOut className="w-4 h-4" />
-            <span className="hidden sm:inline">Logout</span>
-          </button>
+        <div className="flex min-w-0 flex-1 flex-col">
+          <header className="sticky top-0 z-40 flex items-center justify-between gap-3 border-b border-border bg-background/95 px-4 py-3 backdrop-blur sm:px-6">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              className="rounded-[8px] border border-border-strong p-2 text-foreground hover:bg-sunken lg:hidden"
+              aria-label="Open navigation"
+            >
+              <Menu className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="flex-1" />
+            <a
+              href="/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 text-sm text-link underline-offset-4 hover:underline"
+            >
+              View site
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+            </a>
+            <Button variant="outline" size="sm" onClick={() => void handleLogout()}>
+              <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+              Log out
+            </Button>
+          </header>
+          <main id="main" className="flex-1 px-4 py-6 sm:px-8 sm:py-8">
+            <Outlet />
+          </main>
         </div>
       </div>
-
-      <Outlet />
     </div>
   );
 }

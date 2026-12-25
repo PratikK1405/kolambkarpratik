@@ -115,39 +115,9 @@ portfolio/
 
 ## 6. Domain, CORS & Cookie Architecture [ASSUMED: Approach A]
 
-**Assumption:** Owner will acquire a custom domain (e.g., `pratikkolambkar.dev`). DNS:
+**Assumed layout:** `pratikkolambkar.dev` (and `www.`) on Vercel; `api.pratikkolambkar.dev` on Render.
 
-| Subdomain | Points To | Purpose |
-|---|---|---|
-| `pratikkolambkar.dev` / `www.` | Vercel | Public site + `/admin` |
-| `api.pratikkolambkar.dev` | Render | Express API |
-
-Cookie configuration:
-
-```yaml
-refreshToken:
-  httpOnly: true
-  secure: true
-  sameSite: "lax"
-  domain: ".pratikkolambkar.dev"
-  path: "/api/v1/auth"
-  maxAge: 30 days (rotated on each use)
-```
-
-Why Lax works here: Because both apps share the apex domain `pratikkolambkar.dev`, the cookie is same-site from the browser's perspective (subdomains of the same registrable domain are same-site), even though they're different origins. This gets us CSRF-resistant Lax cookies without the Safari ITP problems of `SameSite=None` cross-site cookies.
-
-CORS config (Express, env-driven):
-
-```typescript
-const allowlist = process.env.CORS_ALLOWLIST.split(",");
-// e.g. "https://pratikkolambkar.dev,https://www.pratikkolambkar.dev"
-app.use(cors({
-  origin: (origin, cb) => allowlist.includes(origin) ? cb(null, true) : cb(new Error("CORS blocked")),
-  credentials: true, // required to accept/send cookies
-}));
-```
-
-**Fallback if no domain is purchased [contingency, not default]:** `SameSite=None; Secure` cookies across `*.vercel.app` / `*.onrender.com`, plus a double-submit CSRF cookie/header pair. This is fully documented in §10.2 of the PRD and requires zero architecture change elsewhere — only the cookie flags and a CSRF token field differ. I will not build both paths; tell me before Phase 3 which one applies.
+**Single owners:** the domain decision and its options are in [PRD.md](./PRD.md) §6.4. The cookie flags (`refreshToken`, `admin_gate`), CORS allowlist and origin checks are in [authentication_and_security.md](./authentication_and_security.md) §10 and §11.4. This document does not repeat them.
 
 ## 7. Authentication & Session Sequence
 
@@ -270,7 +240,7 @@ Visitor               apps/web (public page)        apps/api                Rese
    │◀── success toast ───────│                            │                     │             │
 ```
 
-Failure handling [per PRD §12]: If Resend send fails, the `ContactMessage` row is still persisted (DB write happens before the email call, not after) — the owner sees it in the admin inbox even if email notification failed. An `emailStatus` field (`SENT` | `FAILED` | `PENDING`) on `ContactMessage` lets the admin know and allows a manual "resend notification" action later.
+Failure handling [see §12]: If Resend send fails, the `ContactMessage` row is still persisted (DB write happens before the email call, not after) — the owner sees it in the admin inbox even if email notification failed. An `emailStatus` field (`SENT` | `FAILED` | `PENDING`) on `ContactMessage` lets the admin know and allows a manual "resend notification" action later.
 
 ## 10. Media Upload Sequence
 
@@ -330,49 +300,16 @@ On delete: API checks no other table (`ProjectImage`, `Profile.avatarMediaId`, e
 | Contact email send fails | Resend API error | `ContactMessage.emailStatus = FAILED`, row still saved | Visitor still sees success (message is safely stored); owner sees it in inbox regardless, with a "failed to notify by email" badge |
 | Database connection pool exhausted | Prisma throws pool timeout error | Centralized error handler returns `503 SERVICE_UNAVAILABLE`; Pino logs the event | Admin sees retryable error; public pages unaffected (no runtime DB calls) |
 | Malicious/oversized request body | `express.json({ limit })` + Zod | `413`/`400` before reaching business logic | N/A (public contact form has small payload, well within limit) |
+| Contact form submitted while API is asleep | No response within the client timeout | Pre-warm `/health` on form focus; fallback Next.js route sends the email via Resend (no DB); `mailto:` link always shown | Visitor sees success or a mailto link; message is not lost |
+| Draft or soft-deleted content requested | Query-builder filter | Public queries always filter `status = PUBLISHED` and `deletedAt = null` | `404` |
+| Storage vendor idle on free tier | Reliability check (§11) | Vendor choice or scheduled keep-alive (PRD §6.6) | Images and resume still load |
+| Two roles overlap in time | Timeline sorted by start date descending | Renders concurrent roles without assuming a sequence | None |
+| Date rendered in the visitor's timezone during SSR | Review of rendering code | Month-precision dates; blog dates fixed to one timezone (e.g. `Asia/Kolkata`) at build time | No hydration mismatch |
+| Contact form spam | Honeypot filled or rate limit hit | Fake `200` for honeypot; `429` for rate limit; reCAPTCHA is a deferred decision | Spam is not stored |
 
 ## 13. Security Architecture Layers
 
-> **Authoritative Specification:** For complete cryptographic algorithms, admin_gate edge token verification, memory-bound CSRF validation, per-account lockouts, and security errata, refer to [authentication_and_security.md](file:///docs/authentication_and_security.md).
-
-```text
-Layer 1 — Network/Transport
-  └─ HTTPS enforced (Vercel + Render both terminate TLS by default)
-
-Layer 2 — Edge/Headers
-  └─ helmet() middleware: CSP, X-Frame-Options, X-Content-Type-Options,
-     Referrer-Policy, HSTS (on custom domain)
-
-Layer 3 — CORS
-  └─ Strict allowlist from CORS_ALLOWLIST env var, credentials: true only
-     for allowlisted origins
-
-Layer 4 — Authentication
-  └─ Argon2id password hash, short-lived JWT access token (15 min),
-     rotating httpOnly refresh cookie, token-family revocation on replay detection
-
-Layer 5 — Authorization
-  └─ requireAuth middleware on every /api/v1/admin/* route — verifies JWT
-     signature + expiry independently of any client claim
-
-Layer 6 — CSRF
-  └─ Custom header `X-Requested-With` + SameSite=Lax cookie (mutual
-     reinforcement); double-submit token if fallback domain strategy used
-
-Layer 7 — Input Validation
-  └─ Zod schema validation on every route (shared with frontend forms)
-
-Layer 8 — Output Sanitization
-  └─ sanitize-html on all rich-text fields before persisting AND before
-     rendering (defense in depth)
-
-Layer 9 — Rate Limiting
-  └─ express-rate-limit: login (5/15min/IP), contact (5/hr/IP),
-     general API (100/min/IP)
-
-Layer 10 — Audit
-  └─ Every admin mutation logged to AuditLog (actor, action, entity, IP, timestamp)
-```
+**Single owner:** [authentication_and_security.md](./authentication_and_security.md). It defines the security principles, threat model and every control (auth, tokens, CSRF, CORS, rate limits, headers, validation). The layer list that used to be here disagreed with that document and was removed. See [CHANGELOG.md](./CHANGELOG.md) (E-1, E-2).
 
 ## 14. Environment Variables
 
@@ -382,7 +319,7 @@ Layer 10 — Audit
 |---|---|---|
 | `NEXT_PUBLIC_API_BASE_URL` | `https://api.pratikkolambkar.dev/api/v1` | Public base URL for client-side fetches |
 | `API_INTERNAL_URL` | `https://api.pratikkolambkar.dev/api/v1` | Server-side (RSC/build-time) fetch base |
-| `REVALIDATE_SECRET` | (random 32+ char string) | Shared secret the Express API presents when calling `/api/revalidate` |
+| `REVALIDATE_SECRET` | (random 32+ char string) | Shared secret the Express API presents when calling `/api/internal/revalidate` |
 | `NEXT_PUBLIC_SITE_URL` | `https://pratikkolambkar.dev` | Used for canonical URLs, sitemap, OG tags |
 | `NEXT_PUBLIC_VERCEL_ANALYTICS_ID` | (auto, if applicable) | Analytics |
 | `COOKIE_DOMAIN` | `.pratikkolambkar.dev` | Used by middleware if it needs to reason about cookie scope |
@@ -394,7 +331,7 @@ Layer 10 — Audit
 | `DATABASE_URL` | `postgresql://...neon.tech/...?pgbouncer=true` | Pooled Neon connection string |
 | `DIRECT_URL` | `postgresql://...neon.tech/...` | Direct (non-pooled) connection, used only by Prisma Migrate |
 | `JWT_ACCESS_SECRET` | (random 32+ char string) | Signs 15-min access tokens |
-| `JWT_REFRESH_SECRET` | (random 32+ char string, different from above) | Signs refresh tokens |
+| `ADMIN_GATE_SECRET` | (random 32+ char string, same value in both apps) | Signs the `admin_gate` cookie (security doc §10.3) |
 | `ADMIN_EMAIL` | `kolambkarpratik05@gmail.com` | Seed script creates admin user with this |
 | `ADMIN_PASSWORD` | (strong password, set once, not reused anywhere) | Seed-time only; hashed immediately, never stored plain |
 | `CORS_ALLOWLIST` | `https://pratikkolambkar.dev,https://www.pratikkolambkar.dev` | CORS origin allowlist |
@@ -403,8 +340,9 @@ Layer 10 — Audit
 | `SUPABASE_SERVICE_ROLE_KEY` | (secret) | Server-only, never exposed to frontend |
 | `SUPABASE_BUCKET_NAME` | `portfolio-media` | Target bucket |
 | `RESEND_API_KEY` | (secret) | Email sending |
+| `ENABLE_API_DOCS` | `false` | Enables `/api/v1/docs` (dev/staging only, AD-6) |
 | `CONTACT_NOTIFY_EMAIL` | `kolambkarpratik05@gmail.com` | Where contact form notifications are sent |
-| `NEXTJS_REVALIDATE_URL` | `https://pratikkolambkar.dev/api/revalidate` | Target for publish-triggered revalidation |
+| `NEXTJS_REVALIDATE_URL` | `https://pratikkolambkar.dev/api/internal/revalidate` | Target for publish-triggered revalidation |
 | `REVALIDATE_SECRET` | (same value as web's) | Must match `apps/web`'s secret |
 | `NODE_ENV` | `production` | Standard |
 | `PORT` | `10000` (Render-assigned) | Express listen port |
@@ -422,7 +360,7 @@ apps/api (Render)
   └─ (optional, deferred) Sentry SDK → error events with request context
 
 apps/web (Vercel)
-  └─ Vercel's built-in function logs for /api/revalidate and SSR errors
+  └─ Vercel's built-in function logs for /api/internal/revalidate and SSR errors
   └─ Vercel Analytics → Web Vitals + page views
   └─ (optional, deferred) Sentry SDK (client + server)
 
@@ -435,508 +373,39 @@ Health Monitoring
 
 ## 16. Scalability Notes
 
-Carried from PRD §11.1, architecture-level view. Because the API is stateless (P5) and the public site never depends on live API availability (P1), scaling to significantly higher traffic requires no architectural rewrite — only capacity changes:
-
-| Layer | Scale-up Action | Code Change Required? |
-|---|---|---|
-| Render API | Upgrade instance size / add replicas behind Render's load balancing | No — stateless design already supports N instances |
-| Rate limiting | Swap in-memory store for Redis-backed store | Minimal — swap `express-rate-limit` store adapter |
-| DB | Neon autoscaling / read replica for heavy list queries | No — Prisma client config only |
-| Media | Upgrade Supabase tier or migrate to S3+CloudFront | Abstracted behind a storage-service interface (Phase 3) so swapping providers touches one module |
-| ISR cache | Already CDN-distributed via Vercel Edge Network | No change needed |
+The 100x-traffic plan is owned by [PRD.md](./PRD.md) §11.1. The architecture needs no rewrite at higher traffic because the API is stateless (P5) and the public site never depends on a live API call (P1).
 
 ## 17. Open Risks Carried Forward
 
-| Risk | Mitigation in Place | Residual Risk |
-|---|---|---|
-| Domain not yet purchased | Fallback cookie strategy documented (§6) | Blocks finalizing Phase 3 auth cookie code until confirmed |
-| Render free-tier cold start affects admin UX | Explicit loading state (§7.1) | Acceptable — owner-only impact, not a public-facing issue |
-| Single point of content truth (Neon) with no DB failover | Neon's own availability SLA; nightly JSON export/import as poor-man's backup (admin feature) | Acceptable at this scale; revisit if uptime requirements increase |
-| No WAF/bot protection beyond rate-limit + honeypot | Documented as "sufficient at current scale" | If spam becomes real, add reCAPTCHA v3 (flagged as deferred decision) |
+Assumptions and open risks are tracked in [PRD.md](./PRD.md) §18 (Assumptions Log) and [Decisions.md](./Decisions.md). No separate risk list is kept here.
 
 ## 18. Backend API Architecture (Phase 3 Detail)
 
 ### 18.1 API Routes & Endpoint Catalog
 
-The Express API exposes 66 endpoints partitioned into Public Read, Authentication, and Admin Write namespaces mounted under `/api/v1`.
-
-> **Authoritative Specification:** For the complete HTTP route catalog, request/response JSON schemas, query parameters, error codes, and caching headers, refer to [API.md](file:///docs/API.md).
-
+**Single owner:** [API.md](./API.md). It lists every endpoint, request and response shape, error code and query parameter. This document does not repeat the route list.
 
 ### 18.2 Middleware Stack & Execution Order
 
-```typescript
-// apps/api/src/server.ts
-import express from "express";
-import helmet from "helmet";
-import cors from "cors";
-import cookieParser from "cookie-parser";
-import { pinoHttp } from "pino-http";
-import { logger } from "./lib/logger";
-import { corsOptions } from "./middleware/cors";
-import { errorHandler } from "./middleware/errorHandler";
-import { notFoundHandler } from "./middleware/notFoundHandler";
-import { apiRouter } from "./routes";
+Order of middleware in `apps/api` (the implementation of each is owned by [authentication_and_security.md](./authentication_and_security.md) §17.1):
 
-const app = express();
-
-// 1. Observability — must be first to capture every request
-app.use(pinoHttp({ logger }));
-
-// 2. Security headers
-app.use(
-  helmet({
-    contentSecurityPolicy: {
-      directives: {
-        defaultSrc: ["'self'"],
-        imgSrc: ["'self'", "data:", process.env.SUPABASE_URL!],
-        scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"], // Swagger UI needs this
-        connectSrc: ["'self'"],
-      },
-    },
-    crossOriginResourcePolicy: { policy: "cross-origin" }, // allow images to be loaded from Vercel origin
-  })
-);
-
-// 3. CORS (strict allowlist, credentials enabled)
-app.use(cors(corsOptions));
-
-// 4. Body parsing with size limits (DoS mitigation)
-app.use(express.json({ limit: "100kb" }));
-app.use(express.urlencoded({ extended: true, limit: "100kb" }));
-app.use(cookieParser());
-
-// 5. Routes
-app.use("/api/v1", apiRouter);
-
-// 6. 404 handler (after all routes)
-app.use(notFoundHandler);
-
-// 7. Centralized error handler — MUST be last
-app.use(errorHandler);
-
-export default app;
-```
-
-Per-route middleware composition pattern (applied in route files, not globally):
-
-```typescript
-// apps/api/src/routes/admin/projects.routes.ts
-router.post(
-  "/",
-  requireAuth,                           // 1. verify JWT, attach req.user
-  requireCsrf,                           // 2. verify CSRF header matches cookie-bound token
-  rateLimiter({ windowMs: 60_000, max: 30 }), // 3. generic write-rate limit
-  validate(createProjectSchema),         // 4. Zod body validation
-  auditLog("project.create"),            // 5. logs action after success (via res.on('finish'))
-  projectsController.create
-);
-```
+1. Request logging (`pino-http`)
+2. Security headers (`helmet`; JSON-only CSP `default-src 'none'`)
+3. CORS allowlist (`credentials: true`)
+4. `trust proxy = 1`
+5. Body parsers: `express.json` and `express.urlencoded({ extended: false })`, 100 KB limit
+6. Cookie parser
+7. `/api/v1` routes. Each admin write is composed as: `requireAuth` → `requireCsrf` → rate limit → Zod `validate` → `auditLog` → controller
+8. 404 handler
+9. Centralized error handler (last)
 
 ### 18.3 Middleware Implementations
 
-**`apps/api/src/middleware/requireAuth.ts`**
-
-```typescript
-import { Request, Response, NextFunction } from "express";
-import jwt from "jsonwebtoken";
-import { ApiError } from "../lib/ApiError";
-import { ERROR_CODES } from "@portfolio/shared";
-
-export interface AuthenticatedRequest extends Request {
-  user?: { id: string; email: string };
-}
-
-/**
- * Verifies the short-lived access token sent as `Authorization: Bearer <token>`.
- * Does NOT touch the refresh token cookie — that's handled only by /auth/refresh.
- *
- * Time complexity: O(1) — single JWT signature verification.
- */
-export function requireAuth(
-  req: AuthenticatedRequest,
-  _res: Response,
-  next: NextFunction
-) {
-  const header = req.headers.authorization;
-
-  if (!header?.startsWith("Bearer ")) {
-    return next(
-      new ApiError(401, ERROR_CODES.UNAUTHORIZED, "Missing access token")
-    );
-  }
-
-  const token = header.slice("Bearer ".length);
-
-  try {
-    const payload = jwt.verify(token, process.env.JWT_ACCESS_SECRET!) as {
-      sub: string;
-      email: string;
-    };
-    req.user = { id: payload.sub, email: payload.email };
-    return next();
-  } catch (err) {
-    // Distinguish expiry from invalid signature so the client can decide
-    // whether to attempt a silent refresh.
-    const code =
-      err instanceof jwt.TokenExpiredError
-        ? ERROR_CODES.TOKEN_EXPIRED
-        : ERROR_CODES.UNAUTHORIZED;
-    return next(new ApiError(401, code, "Invalid or expired access token"));
-  }
-}
-```
-
-**`apps/api/src/middleware/requireCsrf.ts`**
-
-```typescript
-import { Request, Response, NextFunction } from "express";
-import { ApiError } from "../lib/ApiError";
-import { ERROR_CODES } from "@portfolio/shared";
-
-/**
- * Double-submit-cookie-style CSRF check, layered on top of SameSite=Lax cookies
- * (belt-and-suspenders per Architecture.md §13 Layer 6).
- *
- * The admin SPA reads a non-httpOnly `csrfToken` cookie (set at login) and
- * echoes it back as the `X-CSRF-Token` header on every mutating request.
- * An attacker's cross-site form/script cannot read the cookie value to
- * replicate the header (browser same-origin policy), even though the
- * cookie itself would be auto-attached by the browser.
- */
-export function requireCsrf(req: Request, _res: Response, next: NextFunction) {
-  if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
-
-  const headerToken = req.headers["x-csrf-token"];
-  const cookieToken = req.cookies?.csrfToken;
-
-  if (!headerToken || !cookieToken || headerToken !== cookieToken) {
-    return next(
-      new ApiError(403, ERROR_CODES.CSRF_FAILED, "CSRF validation failed")
-    );
-  }
-  return next();
-}
-```
-
-**`apps/api/src/middleware/validate.ts`**
-
-```typescript
-import { Request, Response, NextFunction } from "express";
-import { ZodSchema, ZodError } from "zod";
-import { ApiError } from "../lib/ApiError";
-import { ERROR_CODES } from "@portfolio/shared";
-
-type ValidationTarget = "body" | "query" | "params";
-
-/**
- * Generic Zod validation middleware factory.
- * Replaces req[target] with the *parsed* (and thus type-coerced/defaulted)
- * value so downstream controllers receive clean, typed data.
- */
-export function validate(schema: ZodSchema, target: ValidationTarget = "body") {
-  return (req: Request, _res: Response, next: NextFunction) => {
-    try {
-      req[target] = schema.parse(req[target]);
-      return next();
-    } catch (err) {
-      if (err instanceof ZodError) {
-        return next(
-          new ApiError(400, ERROR_CODES.VALIDATION_ERROR, "Invalid input", {
-            issues: err.issues.map((i) => ({
-              path: i.path.join("."),
-              message: i.message,
-            })),
-          })
-        );
-      }
-      return next(err);
-    }
-  };
-}
-```
-
-**`apps/api/src/middleware/rateLimiter.ts`**
-
-```typescript
-import rateLimit from "express-rate-limit";
-import { ApiError } from "../lib/ApiError";
-import { ERROR_CODES } from "@portfolio/shared";
-
-interface RateLimitOptions {
-  windowMs: number;
-  max: number;
-  message?: string;
-}
-
-/**
- * Factory so each sensitive route gets its own independent limiter instance.
- * In-memory store is sufficient at current scale (single Render instance);
- * documented upgrade path to a Redis store at 100x traffic (Architecture.md §16).
- */
-export function rateLimiter({ windowMs, max, message }: RateLimitOptions) {
-  return rateLimit({
-    windowMs,
-    max,
-    standardHeaders: true,
-    legacyHeaders: false,
-    handler: (_req, _res, next) => {
-      next(
-        new ApiError(
-          429,
-          ERROR_CODES.RATE_LIMITED,
-          message ?? "Too many requests, please try again later"
-        )
-      );
-    },
-  });
-}
-
-// Pre-configured instances used across routes
-export const loginRateLimiter = rateLimiter({
-  windowMs: 15 * 60 * 1000,
-  max: 5,
-  message: "Too many login attempts. Try again in 15 minutes.",
-});
-
-export const contactRateLimiter = rateLimiter({
-  windowMs: 60 * 60 * 1000,
-  max: 5,
-  message: "Too many messages sent. Please try again later.",
-});
-```
-
-**`apps/api/src/middleware/errorHandler.ts`**
-
-```typescript
-import { Request, Response, NextFunction } from "express";
-import { ApiError } from "../lib/ApiError";
-import { logger } from "../lib/logger";
-import { ERROR_CODES } from "@portfolio/shared";
-
-/**
- * Centralized error handler — the single place that shapes every error
- * response into the standard envelope (Architecture.md §9 convention).
- * Never leaks stack traces or raw DB errors to the client in production.
- */
-export function errorHandler(
-  err: unknown,
-  req: Request,
-  res: Response,
-  _next: NextFunction
-) {
-  if (err instanceof ApiError) {
-    if (err.statusCode >= 500) logger.error({ err, path: req.path }, "ApiError");
-    return res.status(err.statusCode).json({
-      success: false,
-      error: { code: err.code, message: err.message, details: err.details },
-    });
-  }
-
-  // Unexpected error — log full detail server-side, return generic message
-  logger.error({ err, path: req.path }, "Unhandled error");
-  return res.status(500).json({
-    success: false,
-    error: {
-      code: ERROR_CODES.INTERNAL_ERROR,
-      message: "An unexpected error occurred",
-    },
-  });
-}
-```
-
-**`apps/api/src/middleware/auditLog.ts`**
-
-```typescript
-import { Request, Response, NextFunction } from "express";
-import { prisma } from "../lib/prisma";
-import { AuthenticatedRequest } from "./requireAuth";
-
-/**
- * Logs successful admin mutations after the response has been sent
- * (res.on("finish")), so audit logging never adds latency or can fail
- * the actual request.
- */
-export function auditLog(action: string) {
-  return (req: AuthenticatedRequest, res: Response, next: NextFunction) => {
-    res.on("finish", () => {
-      if (res.statusCode >= 200 && res.statusCode < 300 && req.user) {
-        prisma.auditLog
-          .create({
-            data: {
-              adminUserId: req.user.id,
-              action,
-              entityId: req.params.id ?? null,
-              ipAddress: req.ip,
-              metadata: { method: req.method, path: req.path },
-            },
-          })
-          .catch((err) => req.log?.error({ err }, "Failed to write audit log"));
-      }
-    });
-    next();
-  };
-}
-```
+**Removed.** The old implementations here disagreed with the security spec (errata E-1, E-2, E-4). The corrected token, CSRF, rate-limit, CORS, header and validation code is owned by [authentication_and_security.md](./authentication_and_security.md) §9.5, §11, §12 and §17.
 
 ### 18.4 Zod Schema Architecture (packages/shared)
 
-```text
-packages/shared/src/
-├── index.ts                 # re-exports everything
-├── constants/
-│   └── error-codes.ts
-├── schemas/
-│   ├── common.schema.ts     # pagination, slug, cuid
-│   ├── auth.schema.ts
-│   ├── profile.schema.ts
-│   ├── project.schema.ts
-│   ├── blog-post.schema.ts
-│   ├── contact.schema.ts
-│   └── ...one per entity
-└── types/
-    └── api-envelope.ts      # ApiResponse<T> generic type
-```
-
-**`packages/shared/src/constants/error-codes.ts`**
-
-```typescript
-export const ERROR_CODES = {
-  VALIDATION_ERROR: "VALIDATION_ERROR",
-  UNAUTHORIZED: "UNAUTHORIZED",
-  TOKEN_EXPIRED: "TOKEN_EXPIRED",
-  CSRF_FAILED: "CSRF_FAILED",
-  FORBIDDEN: "FORBIDDEN",
-  NOT_FOUND: "NOT_FOUND",
-  CONFLICT: "CONFLICT",
-  RATE_LIMITED: "RATE_LIMITED",
-  UPSTREAM_ERROR: "UPSTREAM_ERROR",
-  INTERNAL_ERROR: "INTERNAL_ERROR",
-} as const;
-
-export type ErrorCode = (typeof ERROR_CODES)[keyof typeof ERROR_CODES];
-```
-
-**`packages/shared/src/schemas/common.schema.ts`**
-
-```typescript
-import { z } from "zod";
-
-export const cuidSchema = z.string().cuid();
-
-export const slugSchema = z
-  .string()
-  .min(3)
-  .max(100)
-  .regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, "Must be a lowercase, hyphenated slug");
-
-export const paginationQuerySchema = z.object({
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(12),
-  sort: z.enum(["newest", "oldest", "order"]).default("order"),
-  search: z.string().trim().max(200).optional(),
-});
-
-export const statusEnum = z.enum(["DRAFT", "PUBLISHED"]);
-
-// Used for drag-and-drop reorder payloads (§8.3 algorithm)
-export const reorderSchema = z.object({
-  id: cuidSchema,
-  beforeId: cuidSchema.nullable(), // null = move to start
-  afterId: cuidSchema.nullable(),  // null = move to end
-});
-```
-
-**`packages/shared/src/schemas/project.schema.ts`**
-
-```typescript
-import { z } from "zod";
-import { cuidSchema, slugSchema, statusEnum } from "./common.schema";
-
-export const projectBaseSchema = z.object({
-  title: z.string().min(2).max(120),
-  slug: slugSchema,
-  summary: z.string().min(10).max(300),
-  problem: z.string().max(5000).optional().default(""),
-  approach: z.string().max(5000).optional().default(""),
-  stack: z.string().max(2000).optional().default(""),
-  challenges: z.string().max(5000).optional().default(""),
-  outcome: z.string().max(5000).optional().default(""),
-  liveUrl: z.string().url().optional().or(z.literal("")),
-  githubUrl: z.string().url().optional().or(z.literal("")),
-  coverMediaId: cuidSchema.nullable(),
-  featured: z.boolean().default(false),
-  status: statusEnum.default("DRAFT"),
-  tagIds: z.array(cuidSchema).max(15).default([]),
-});
-
-export const createProjectSchema = projectBaseSchema;
-
-export const updateProjectSchema = projectBaseSchema.partial().extend({
-  // Optimistic concurrency guard (Architecture.md §12 "concurrent edit" handling)
-  updatedAt: z.string().datetime(),
-});
-
-export const listProjectsQuerySchema = z.object({
-  tag: z.string().optional(),
-  search: z.string().optional(),
-  page: z.coerce.number().int().min(1).default(1),
-  pageSize: z.coerce.number().int().min(1).max(50).default(12),
-  status: statusEnum.optional(), // admin-only override; ignored on public route
-});
-
-export type CreateProjectInput = z.infer<typeof createProjectSchema>;
-export type UpdateProjectInput = z.infer<typeof updateProjectSchema>;
-```
-
-**`packages/shared/src/schemas/auth.schema.ts`**
-
-```typescript
-import { z } from "zod";
-
-export const loginSchema = z.object({
-  email: z.string().email(),
-  password: z.string().min(8).max(200),
-  totpCode: z.string().length(6).optional(), // reserved for v1.1 2FA
-});
-
-export type LoginInput = z.infer<typeof loginSchema>;
-```
-
-**`packages/shared/src/schemas/contact.schema.ts`**
-
-```typescript
-import { z } from "zod";
-
-export const contactSchema = z.object({
-  name: z.string().min(2).max(100),
-  email: z.string().email(),
-  message: z.string().min(10).max(3000),
-  // Honeypot — must be empty; a filled value indicates a bot
-  website: z.string().max(0).optional().default(""),
-});
-
-export type ContactInput = z.infer<typeof contactSchema>;
-```
-
-**`packages/shared/src/types/api-envelope.ts`**
-
-```typescript
-export interface ApiSuccess<T> {
-  success: true;
-  data: T;
-  meta?: { page: number; pageSize: number; total: number };
-  warning?: string; // e.g. "REVALIDATION_FAILED" — non-fatal notice
-}
-
-export interface ApiFailure {
-  success: false;
-  error: { code: string; message: string; details?: unknown };
-}
-
-export type ApiResponse<T> = ApiSuccess<T> | ApiFailure;
-```
+Zod schemas live once in `packages/shared` and are imported by both apps (P3). The rules for these schemas — `.strict()` objects, server-owned fields excluded, safe URL schema, HTML and Tiptap sanitization — are owned by [authentication_and_security.md](./authentication_and_security.md) §15, and the field shapes are in [API.md](./API.md) §6.
 
 ### 18.5 Controller / Service Layering Pattern
 
@@ -1108,7 +577,7 @@ async function renormalize(delegate: any) {
 
 ### 18.6 OpenAPI Documentation
 
-Generated via @asteasolutions/zod-to-openapi, registering each schema + route once in apps/api/src/docs/registry.ts, served at GET /api/v1/docs (Swagger UI), gated behind requireAuth in production so the API surface isn't publicly enumerable.
+The OpenAPI spec is generated from the shared Zod schemas through `zod-to-openapi` and served at `/api/v1/docs`. It is disabled in production by default and enabled only with `ENABLE_API_DOCS=true` in dev or staging (AD-6). See [API.md](./API.md) header and §9.
 
 ## 19. Admin UI Architecture (Phase 4 Detail)
 
@@ -1200,92 +669,18 @@ apps/web/lib/admin/
 
 | Concern | Choice | Why | Alternative Considered |
 | --- | --- | --- | --- |
-| Server state (all DB-backed data: projects, posts, messages, etc.) | TanStack Query (React Query) v5 | Built-in caching, background refetch, mutation/optimistic-update primitives, automatic retry-on-401-then-refresh via a custom queryFn wrapper, devtools for debugging a content-heavy admin | Plain useEffect + fetch — no caching/dedup, far more boilerplate for 48 admin endpoints |
+| Server state (all DB-backed data: projects, posts, messages, etc.) | TanStack Query (React Query) v5 | Built-in caching, background refetch, mutation/optimistic-update primitives, automatic retry-on-401-then-refresh via a custom queryFn wrapper, devtools for debugging a content-heavy admin | Plain useEffect + fetch — no caching/dedup, far more boilerplate for the admin endpoints |
 | Form state | react-hook-form + @hookform/resolvers/zod | Uncontrolled-input performance (important for long project/blog forms with rich text), schema validation reuses the exact same Zod schema as the backend (packages/shared), minimal re-renders | Formik — more re-renders, less active maintenance, weaker TS inference |
 | Global UI state (sidebar collapsed, active theme) | React Context (no external lib) | State is tiny and low-frequency; a full state library is unjustified overhead | Zustand — fine alternative, but unnecessary given the small surface area |
 | Auth state (access token) | React Context, token held in a module-level variable (not even useState, to avoid any render-triggered leakage path), never localStorage | Matches Architecture.md §7 security decision (in-memory only) | Redux/Zustand-persisted token — explicitly rejected, persistence to any browser storage increases XSS exfiltration risk |
 
-🔲 Decision Needed: Confirm TanStack Query + react-hook-form combination (both free, MIT-licensed, no cost). Proposed: yes, as specified in the original PRD's suggestion of react-hook-form.
-
 ### 19.3 API Client with Auto-Refresh
 
-```typescript
-// apps/web/lib/admin/api-client.ts
-import { getAccessToken, setAccessToken } from "./auth-context";
+Contract (code and rules are owned by [authentication_and_security.md](./authentication_and_security.md) §8.2, §8.3 and §14.4):
 
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL!;
-
-let refreshPromise: Promise<string> | null = null;
-
-async function refreshAccessToken(): Promise<string> {
-  // Dedupe concurrent refresh calls (e.g., 3 widgets 401 at once)
-  if (!refreshPromise) {
-    refreshPromise = fetch(`${API_BASE}/auth/refresh`, {
-      method: "POST",
-      credentials: "include", // sends the httpOnly refresh cookie
-    })
-      .then(async (res) => {
-        if (!res.ok) throw new Error("REFRESH_FAILED");
-        const { data } = await res.json();
-        setAccessToken(data.accessToken);
-        return data.accessToken as string;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
-  }
-  return refreshPromise;
-}
-
-export async function apiFetch<T>(
-  path: string,
-  options: RequestInit = {}
-): Promise<T> {
-  const doFetch = (token: string | null) =>
-    fetch(`${API_BASE}${path}`, {
-      ...options,
-      credentials: "include",
-      headers: {
-        ...options.headers,
-        "Content-Type": "application/json",
-        ...(token && { Authorization: `Bearer ${token}` }),
-        ...(options.method && options.method !== "GET" && {
-          "X-CSRF-Token": getCsrfTokenFromCookie(),
-        }),
-      },
-    });
-
-  let res = await doFetch(getAccessToken());
-
-  if (res.status === 401) {
-    try {
-      const newToken = await refreshAccessToken();
-      res = await doFetch(newToken);
-    } catch {
-      window.location.href = "/admin/login?reason=session_expired";
-      throw new Error("Session expired");
-    }
-  }
-
-  const body = await res.json();
-  if (!body.success) throw new ApiClientError(body.error);
-  return body.data as T;
-}
-
-function getCsrfTokenFromCookie(): string {
-  return document.cookie.match(/csrfToken=([^;]+)/)?.[1] ?? "";
-}
-
-export class ApiClientError extends Error {
-  code: string;
-  details?: unknown;
-  constructor(error: { code: string; message: string; details?: unknown }) {
-    super(error.message);
-    this.code = error.code;
-    this.details = error.details;
-  }
-}
-```
+- The access token and CSRF token live in JavaScript memory only. Never `localStorage`, never a readable cookie.
+- On page load the admin shell calls `/auth/refresh` once (cookie sent by the browser) and stores both tokens from the response body.
+- On `401 TOKEN_EXPIRED`, the client refreshes once and retries the original request. A `409 CONFLICT` from two tabs racing means wait and retry with the successor token. Only an explicit `401` clears the session and redirects to `/admin/login`.
 
 ### 19.4 TanStack Query Hook Example
 
@@ -1561,23 +956,7 @@ export async function getProjectBySlug(slug: string) {
 
 ### 20.3 Internal Revalidation Route
 
-```typescript
-// apps/web/app/api/revalidate/route.ts
-import { revalidateTag } from "next/cache";
-import { NextRequest, NextResponse } from "next/server";
-
-export async function POST(req: NextRequest) {
-  const secret = req.headers.get("x-revalidate-secret");
-  if (secret !== process.env.REVALIDATE_SECRET) {
-    return NextResponse.json({ success: false, error: { code: "FORBIDDEN" } }, { status: 403 });
-  }
-
-  const { tags } = (await req.json()) as { tags: string[] };
-  tags.forEach((tag) => revalidateTag(tag));
-
-  return NextResponse.json({ success: true, revalidated: tags });
-}
-```
+The web app exposes `POST /api/internal/revalidate`, called only server-to-server by the Express API with the shared secret in a header. The secret is compared in constant time (`timingSafeEqual`). The route name and flow are owned by [PRD.md](./PRD.md) §6.2 and the request/response contract by [API.md](./API.md) §8.
 
 ### 20.4 generateMetadata Implementation
 

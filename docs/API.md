@@ -4,7 +4,7 @@ Document Type:  API Reference Documentation
 Version:        v1 (Base path: /api/v1)
 Base URL (Prod):    https://api.pratikkolambkar.dev/api/v1
 Base URL (Local):   http://localhost:4000/api/v1
-Interactive Docs:   /api/v1/docs (Swagger UI, generated from Zod via zod-to-openapi, admin-only in production)
+Interactive Docs:   /api/v1/docs (Swagger UI, generated from Zod via zod-to-openapi; disabled in production by default, enable with ENABLE_API_DOCS=true in dev/staging)
 Depends On:     PRD.md, Architecture.md v1.1
 This document is the human-readable companion to the auto-generated OpenAPI spec served at /api/v1/docs. If the two ever disagree, the OpenAPI spec (generated directly from the Zod schemas that validate real requests) is authoritative — this file is maintained manually and should be updated whenever a route changes.
 
@@ -24,7 +24,7 @@ JSON
 }
 data — always present on success, shape varies per endpoint (object, array, or null for actions like delete).
 meta — present only on paginated list endpoints.
-warning — present only when a non-fatal issue occurred alongside a successful write (e.g. "REVALIDATION_FAILED", see §7.9).
+warning — present only when a non-fatal issue occurred alongside a successful write (e.g. "REVALIDATION_FAILED", see §7.5).
 Failure:
 
 JSON
@@ -41,7 +41,6 @@ JSON
 Status	Meaning	When
 200	OK	Successful GET/PUT/POST (non-creating)
 201	Created	Successful resource creation
-204	No Content	Successful delete (no body) — note: this API returns 200 with data: null for consistency instead; see §1.1
 400	Bad Request	Zod validation failure
 401	Unauthorized	Missing/invalid/expired access token
 403	Forbidden	CSRF failure, or authenticated but disallowed action
@@ -57,6 +56,7 @@ Code	HTTP Status	Meaning
 VALIDATION_ERROR	400	Request body/query failed Zod schema validation
 UNAUTHORIZED	401	No/invalid access token
 TOKEN_EXPIRED	401	Access token expired — client should call /auth/refresh
+INVALID_CREDENTIALS	401	Wrong email or password at login or change-password (generic message)
 CSRF_FAILED	403	CSRF header missing or mismatched
 FORBIDDEN	403	Valid session but action not allowed
 NOT_FOUND	404	Resource not found
@@ -64,11 +64,12 @@ CONFLICT	409	Concurrent edit detected (stale updatedAt)
 RATE_LIMITED	429	Too many requests from this IP
 UPSTREAM_ERROR	502	Supabase/Resend/revalidation call failed
 INTERNAL_ERROR	500	Unexpected server error
+PAYLOAD_TOO_LARGE	413	Body or uploaded file exceeds size limit
+SERVICE_UNAVAILABLE	503	DB connection pool exhausted
 1.4 Authentication
 Auth Type	How It Works
 Public	No credentials required
-Owner	Requires Authorization: Bearer <accessToken> header (15-min JWT) and, for any non-GET request, an X-CSRF-Token header matching the csrfToken cookie value. The refreshToken httpOnly cookie is sent automatically by the browser to /auth/refresh when the access token expires. See Architecture.md §7 for the full sequence diagram.
-All admin (Owner) requests must also be sent with credentials: "include" so the refresh/CSRF cookies are attached.
+Owner	Requires an Authorization: Bearer <accessToken> header (15-min JWT). For any non-GET request, also send X-CSRF-Token equal to the csrfToken returned in the login or refresh response body (bound to the access token; authentication_and_security.md §11.2). Two httpOnly cookies are set: refreshToken (path /api/v1/auth) and admin_gate (path /admin; unlocks the admin shell only). Send all admin requests with credentials: "include". See Architecture.md §7 for the login sequence.
 
 1.5 Pagination
 List endpoints accept:
@@ -88,6 +89,7 @@ Auth endpoints	no-store, private	No
 1.7 Rate Limits
 Scope	Window	Max Requests	Applies To
 Login	15 min	5 / IP	POST /auth/login
+Refresh	1 min	30 / IP	POST /auth/refresh
 Contact form	1 hour	5 / IP	POST /contact
 General write (admin)	1 min	30 / IP	All POST/PUT/DELETE /admin/*
 General read (public)	1 min	100 / IP	All public GET routes
@@ -124,7 +126,7 @@ JSON
 { "email": "kolambkarpratik05@gmail.com", "password": "••••••••", "totpCode": null }
 Field	Type	Required	Notes
 email	string, valid email	✅	
-password	string, 8–200 chars	✅	
+password	string, 12–200 chars	✅	
 totpCode	string, 6 digits	❌	Reserved for v1.1 2FA — ignored until TOTP is enabled
 Response 200:
 
@@ -132,27 +134,28 @@ JSON
 
 {
   "success": true,
-  "data": { "accessToken": "eyJhbGciOi...", "expiresIn": 900 }
+  "data": { "accessToken": "eyJhbGciOi...", "csrfToken": "...", "expiresIn": 900 }
 }
-Also sets two cookies: refreshToken (httpOnly, Secure, SameSite=Lax, 30 days) and csrfToken (non-httpOnly, Secure, SameSite=Lax, 30 days, readable by JS for the double-submit pattern).
+Also sets two httpOnly cookies: refreshToken (Secure, SameSite=Lax, path /api/v1/auth, 30 days) and admin_gate (Secure, SameSite=Lax, path /admin, 7 days, sliding). No readable CSRF cookie is set (AD-2; authentication_and_security.md §10.2).
 
-Errors: 401 UNAUTHORIZED — generic message ("Invalid email or password") regardless of whether the email or password was wrong, to prevent user enumeration. 429 RATE_LIMITED after 5 failed attempts.
+Errors: 401 INVALID_CREDENTIALS — generic message ("Invalid email or password") regardless of whether the email or password was wrong, to prevent user enumeration. 429 RATE_LIMITED after 5 failed attempts. Account lockout: authentication_and_security.md §12.
 
 POST /auth/refresh
 Auth	Cookie (refreshToken)
-Rate limit	None (protected by rotation + revocation, not throttling)
+Rate limit	30 / min / IP
+Headers	X-Requested-With and an allowlisted Origin are required (authentication_and_security.md §11.3)
 No request body — refresh token read from cookie.
 
 Response 200:
 
 JSON
 
-{ "success": true, "data": { "accessToken": "eyJhbGciOi...", "expiresIn": 900 } }
-Rotates the refresh cookie (old token revoked, new one issued). If the presented refresh token was already revoked (replay detection), all tokens in that session family are revoked and 401 UNAUTHORIZED is returned, forcing re-login.
+{ "success": true, "data": { "accessToken": "eyJhbGciOi...", "csrfToken": "...", "expiresIn": 900 } }
+Rotates the refresh cookie and issues a new access token plus a new csrfToken. A token that was already rotated within the last 10 seconds is a multi-tab race and returns 409 CONFLICT (cookies are not cleared). A presented token revoked longer ago is a replay: all tokens in that session family are revoked, cookies are cleared, and 401 UNAUTHORIZED is returned. Full rules: authentication_and_security.md §8.3.
 
 POST /auth/logout
-Auth	Cookie
-Response 200: { "success": true, "data": null } — revokes the refresh token server-side and clears both cookies.
+Auth	Cookie, plus X-Requested-With and an allowlisted Origin
+Response 200: { "success": true, "data": null } — revokes the refresh token family and clears both cookies (refreshToken, admin_gate).
 
 GET /auth/me
 Auth	Owner
@@ -161,6 +164,15 @@ Response 200:
 JSON
 
 { "success": true, "data": { "id": "clx...", "email": "kolambkarpratik05@gmail.com" } }
+
+POST /auth/change-password
+Auth	Owner (Bearer + X-CSRF-Token)
+Request body: { "currentPassword": "...", "newPassword": "..." (12–200 chars) }
+Verifies the current password, rejects an unchanged password, revokes all other sessions, and starts a new session for this device. Response 200: { "accessToken", "csrfToken", "expiresIn" }, new cookies set. Errors: 400 VALIDATION_ERROR, 401 INVALID_CREDENTIALS. Full rules: authentication_and_security.md §8.5.
+
+POST /auth/logout-all
+Auth	Owner (Bearer + X-CSRF-Token)
+Revokes every refresh token for the user and clears both cookies. Response 200: { "success": true, "data": null }.
 4. Public Content Endpoints
 GET /profile
 Response 200:
@@ -387,7 +399,7 @@ Same as public list but includes drafts and accepts status filter. Auth: Owner.
 
 POST /admin/projects
 Auth	Owner
-Validation	createProjectSchema (Architecture.md §18.4)
+Validation	createProjectSchema (packages/shared; strict schema rules in authentication_and_security.md §15.1)
 Request body:
 
 JSON
@@ -416,7 +428,7 @@ Request body — updateProjectSchema — all fields optional except updatedAt, w
 JSON
 
 { "title": "Deskwise (Updated)", "updatedAt": "2025-01-10T08:00:00.000Z" }
-Response 200: updated project object. If the admin also published a revalidation action via the UI, warning may be present (see §7.9).
+Response 200: updated project object. If the admin also published a revalidation action via the UI, warning may be present (see §7.5).
 
 Errors:
 
@@ -426,7 +438,7 @@ DELETE /admin/projects/:id
 Soft-delete (deletedAt set). Response 200: { "success": true, "data": null }.
 
 POST /admin/projects/reorder
-Request body: (fractional ordering payload, Architecture.md §8.3 / §18.5)
+Request body: (fractional ordering payload, Architecture.md §18.5)
 
 JSON
 
@@ -435,13 +447,13 @@ beforeId/afterId are null to indicate "move to start"/"move to end" respectively
 
 Response 200: { "success": true, "data": { "id": "clx_moved", "order": 1500.0 } }
 
-Complexity: O(1) typical, amortized O(n) on rare renormalization (documented fully in Architecture.md §8.3/§18.5).
+Complexity: O(1) typical, amortized O(n) on rare renormalization (documented fully in Architecture.md §18.5).
 
 POST /admin/projects/:id/images
 Multipart upload or { "mediaId": "..." } reference to an already-uploaded Media item, appended to the project's gallery.
 
 DELETE /admin/projects/:id/images/:imageId
-Removes the image from the gallery (does not necessarily delete the underlying Media row — see §8.3 Media deletion guard).
+Removes the image from the gallery (does not necessarily delete the underlying Media row — see §7.1 Media Library).
 
 POST /admin/projects/:id/images/reorder
 Same fractional-ordering pattern, scoped to that project's images.
@@ -549,7 +561,7 @@ Response 200 (success):
 JSON
 
 { "success": true, "data": { "revalidated": true, "tags": ["project:deskwise", "projects:list"] } }
-Response 200 (DB write succeeded but revalidation failed — see Architecture.md §8/§18.4 "Publish ≠ Revalidate" principle):
+Response 200 (DB write succeeded but revalidation failed — see Architecture.md §8 "Publish ≠ Revalidate" principle):
 
 JSON
 
@@ -573,7 +585,7 @@ JSON
   ],
   "meta": { "page": 1, "pageSize": 50, "total": 312 }
 }
-Read-only — no create/update/delete routes exist for this resource; entries are written exclusively by the auditLog middleware (Architecture.md §18.3).
+Read-only — no create/update/delete routes exist for this resource; entries are written exclusively by the audit-log middleware (authentication_and_security.md §19.2).
 
 7.7 Backup Export / Import
 GET /admin/backup/export
@@ -610,8 +622,8 @@ Errors: 400 VALIDATION_ERROR if the JSON doesn't match the expected export schem
 8. Internal / Non-/api/v1 Endpoints
 These live on the Next.js app (apps/web), not the Express API, and are documented here for completeness since the Express admin API calls them internally.
 
-POST /api/revalidate (on apps/web, not apps/api)
-Host	https://pratikkolambkar.dev/api/revalidate
+POST /api/internal/revalidate (on apps/web, not apps/api)
+Host	https://pratikkolambkar.dev/api/internal/revalidate
 Auth	Shared secret header, not a user session
 Headers: x-revalidate-secret: <REVALIDATE_SECRET>
 
@@ -629,9 +641,10 @@ Non-breaking changes	New optional fields, new endpoints — ship directly into v
 Deprecation	Deprecated fields marked in OpenAPI spec with deprecated: true for at least one release before removal
 10. Changelog
 Version	Date	Change
-v1.0	Phase 3	Initial API surface — all 66 endpoints documented above
+v1.0	Phase 3	Initial API surface documented above (the endpoint counts are maintained in the route blocks, not in prose)
+v1.1	Current	Aligned auth with authentication_and_security.md: csrfToken in login/refresh bodies, admin_gate cookie, refresh rate limit and 409 race, change-password, logout-all, INVALID_CREDENTIALS, 12-character password minimum, internal route /api/internal/revalidate
 11. Summary & Next Step
-Built in this phase: API.md — the complete human-readable API reference covering all 66 endpoints (14 public, 4 auth, 48 admin), response envelope conventions, full error code table, pagination/caching/rate-limit rules, worked request/response examples for every resource group, the internal ISR revalidation contract between apps/api and apps/web, and the backup export/import schema.
+Built in this phase: API.md — the complete human-readable API reference covering the planned public, auth and admin endpoint surface, response envelope conventions, full error code table, pagination/caching/rate-limit rules, worked request/response examples for every resource group, the internal ISR revalidation contract between apps/api and apps/web, and the backup export/import schema.
 
 Files created:
 
